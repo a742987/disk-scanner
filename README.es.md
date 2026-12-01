@@ -1,0 +1,159 @@
+# Disk Scanner
+
+**Encuentra las carpetas más grandes de tus discos — en segundos, con un único binario estático.**
+
+[English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Español](README.es.md) · [Русский](README.ru.md) · [Português](README.pt-BR.md)
+
+[![CI](https://github.com/a742987/disk-scanner/actions/workflows/ci.yml/badge.svg)](https://github.com/a742987/disk-scanner/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/a742987/disk-scanner)](https://github.com/a742987/disk-scanner/releases/latest)
+[![Go Version](https://img.shields.io/github/go-mod/go-version/a742987/disk-scanner)](go.mod)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
+`disk-scanner` recorre el árbol de directorios con un grupo de goroutines de
+trabajo e informa de cada carpeta cuyo **tamaño total (archivos propios +
+todos los descendientes)** alcanza un umbral. Sin instalación, sin entorno de
+ejecución, sin telemetría, sin escrituras en los discos analizados: descarga
+un ejecutable de ~4 MB y ejecútalo.
+
+```
+$ disk-scanner C:\ --min-size 1GB --top 10
+
+Large folders under C:\
+Threshold: 1.00 GB | Workers: 32
+
+        Size         Files    Denied  Path
+------------------------------------------------------------------------------------------
+    63.30 GB       416,517         0  C:\Users\me
+    35.17 GB       209,731         0  C:\Users\me\AppData
+```
+
+## ¿Por qué este?
+
+- **Un solo binario estático** — ni Python, ni .NET, ni Electron. Versiones
+  multiplataforma para Windows, Linux y macOS.
+- **Realmente paralelo** — un grupo de goroutines por raíz, las raíces se
+  escanean concurrentemente; en la práctica ~3× más rápido que el original
+  multihilo en Python.
+- **Correcto por construcción** — nunca se siguen junctions/enlaces
+  simbólicos (sin doble conteo, sin bucles); los tamaños se agregan de abajo
+  hacia arriba con un invariante de cadena de finalización cubierto por
+  pruebas con el race detector (detector de condiciones de carrera).
+- **Fontanería de nivel Windows** — elevación a administrador (`--elevate` o
+  un lanzador de doble clic), manejo de rutas largas `\\?\` más allá de
+  MAX_PATH, CSV UTF-8 con BOM amigable con Excel.
+- **Garantía de solo lectura** — la herramienta no puede borrar ni modificar
+  nada de lo que escanea. Solo escribe los archivos de informe que tú
+  indiques.
+
+## Instalación
+
+**Descarga** el binario para tu plataforma desde la
+[última versión](https://github.com/a742987/disk-scanner/releases/latest)
+(`disk-scanner_vX.Y.Z_windows_amd64.exe` — renómbralo a `disk-scanner.exe`).
+Las sumas de verificación están en `checksums_sha256.txt`.
+
+**O compila desde el código fuente** (Go ≥ 1.24):
+
+```
+go install github.com/a742987/disk-scanner/cmd/disk-scanner@latest
+```
+
+## Uso
+
+```
+disk-scanner [ROOT...] [OPTIONS]
+```
+
+| Opción | Significado | Predeterminado |
+|--------|---------|---------|
+| `--min-size SIZE` | informa de carpetas al menos de este tamaño (`500MB`, `2GB`, `1.5TB`) | `1GB` |
+| `--workers N\|auto` | goroutines de escaneo por raíz | `auto` = min(32, cores×4) |
+| `--top N` | filas de la tabla de consola (`0` = ninguna) | `100` |
+| `--csv / --json / --access-log PATH` | escribe informes (raíz única) | desactivado |
+| `--out-dir DIR\|auto` | carpeta por lotes con informes por raíz + resumen | desactivado |
+| `--all-drives` | escanear todas las unidades fijas locales | desactivado |
+| `--include-root` | informar de la propia raíz escaneada | desactivado |
+| `--elevate` | relanzar a través de UAC con los mismos argumentos (Windows) | desactivado |
+| `--allow-non-admin` | ejecutar sin elevación (faltarán carpetas del sistema) | desactivado |
+| `--verbose` | líneas periódicas de progreso en stderr | desactivado |
+
+**Varias raíces** (o `--all-drives`) cambian al modo por lotes: los resultados
+acaban en `scan_results_<timestamp>/`:
+
+```
+scan_results_20261202_002657/
+├── large_folders_c.csv                  # UTF-8 BOM, opens in Excel
+├── large_folders_c_access_errors.txt    # entries even admins cannot read
+├── large_folders_c_run.log              # the console report for this root
+├── large_folders_d.csv ...
+└── scan_summary.csv                     # Drive,ExitCode,Seconds,Csv,AccessLog,RunLog
+```
+
+**Códigos de salida:** `0` éxito · `1` modo por lotes, algunas raíces
+fallaron · `2` error de uso · `3` se requiere elevación · `4` ninguna raíz
+válida.
+
+### Ejecutar como administrador (Windows)
+
+`C:\Windows`, `C:\Program Files` y los perfiles del sistema contienen carpetas
+que ni un token de administrador normal puede leer, y los escaneos sin
+elevación las omiten silenciosamente. Inicia tu terminal elevado, usa
+`disk-scanner
+--all-drives --elevate`, o haz doble clic en
+[`scripts/scan-as-admin.bat`](scripts/scan-as-admin.bat) (espera
+`disk-scanner.exe` a su lado o en el `PATH`). Las carpetas que no pudiste
+leer se cuentan en la columna `Denied` y se listan en el registro de acceso —
+un escaneo nunca se detiene por ellas.
+
+### Autocompletado de shell
+
+```
+disk-scanner completion powershell --auto-install   # or bash | zsh | fish
+```
+
+Completa con Tab opciones, letras de unidad y raíces de directorios.
+Idempotente: volver a ejecutarlo actualiza el bloque marcado en lugar de
+añadir otro.
+
+## Cómo funciona
+
+Cada carpeta mantiene un contador `pending children`. Una carpeta solo se
+finaliza cuando su propia lectura de directorio terminó **y** cada subárbol
+hijo ya propagó sus totales hacia arriba. Eso hace que el resultado sea
+independiente del orden de traversía: los hijos que terminan antes que su
+padre se cuentan correctamente igualmente. Los puntos de reanálisis
+(junctions, enlaces simbólicos) se omiten en la clasificación, y todas las
+llamadas al sistema de archivos usan rutas con prefijo `\\?\`, por lo que los
+árboles más profundos que MAX_PATH se miden bien sin la directiva
+`LongPathsEnabled`.
+
+## Limitaciones
+
+- Los enlaces duros se cuentan una vez por entrada de directorio (como la
+  herramienta heredada).
+- Solo los archivos regulares aportan tamaño; contabilidad aparte de sockets,
+  dispositivos y archivos dispersos (sparse).
+- Los textos de error del sistema operativo en el registro de acceso siguen
+  la tabla de mensajes del runtime de Go (inglés), no las cadenas WinError
+  localizadas de la versión heredada.
+
+## Desarrollo
+
+```
+go build ./...
+go test -race ./...
+gofmt -l . && go vet ./... && staticcheck ./...
+```
+
+Consulta [CONTRIBUTING.md](CONTRIBUTING.md). La historia del diseño vive en
+[docs/PRD.md](docs/PRD.md); los scripts anteriores a la reescritura se
+conservan como la etiqueta `legacy-2026-08`.
+
+## Privacidad y seguridad
+
+Sin acceso a la red. Sin persistencia de elevación. Sin escrituras en ningún
+lado salvo los archivos de informe que pases en la línea de comandos.
+
+## Licencia
+
+[MIT](LICENSE)

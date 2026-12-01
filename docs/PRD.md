@@ -1,6 +1,6 @@
-# Disk-Scanner 重构 PRD（v1.2 · 决策已锁定，待最终批准开工）
+# Disk-Scanner 重构 PRD（v1.2 · 已按此实施）
 
-> 状态：v1.2 · 日期：2026-12-01
+> 状态：v1.2 · 定稿 2026-12-01 · 实施完成 2026-12-02（tag `v1.0.0`）
 > 相对 v1.0 的变化：实现语言由「Python 包」改为 **Go 单二进制**（按你给定的三准则：①AI 友好 ②尽可能快 ③占用/依赖最小）；五项待决全部落定（见 §10）。
 > 相对 v1.1 的变化：新增 **FR-17 CLI 补全 + 帮助增强**（§6.3）——`disk-scanner completion powershell|bash|zsh|fish`、`--help` 附示例与退出码表、`--version` 带构建信息（ldflags 注入）。零新增依赖：手写模板 + 隐藏补全协议，**不引入 cobra**。
 
@@ -195,4 +195,13 @@ disk-scanner completion SHELL [--auto-install]   # SHELL ∈ powershell|bash|zsh
 
 ---
 
-*批准 v1.1 后按 §7 提交序列实施，不新增本 PRD 之外的功能。*
+## 12. 实施记录（v1.0.0，2026-12-02）
+
+- §7 提交序列原样落地（8 commits，`legacy-2026-08` → `v1.0.0`）；验收全部通过：
+  `-race` 全绿、gofmt/vet/staticcheck 零告警、CSV/JSON 与旧工具行集合一致、
+  `C:\Users` 扫描 1.1s（旧版 3.2s）、全盘批量实测 **5 盘**（动态发现；旧版硬编码
+  C/D/H 会漏掉后挂载的盘符）。
+- 实施中相对 PRD 的两处偏差（均有测试钉死）：①任务队列由缓冲 channel 改为
+  无界栈 + `sync.Cond`——真实扇出下 channel 方案会全员阻塞发送死锁；
+  ②等大小行改按路径二次排序——旧版完成序跨 worker 数不可复现。
+- 剩余用户侧动作：推送 public 远程（CI/Release 首跑验证）、非提权终端体验真实 UAC。
