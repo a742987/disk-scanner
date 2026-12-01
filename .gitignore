@@ -1,0 +1,21 @@
+# Build artifacts
+/bin/
+/dist/
+*.exe
+*.test
+*.out
+coverage.out
+
+# Scanner output (regenerated on every run; never commit real scan data)
+scan_results_*/
+
+# Legacy Python cruft
+__pycache__/
+*.pyc
+
+# Editors / OS / agents
+.vscode/
+.idea/
+.claude/
+Thumbs.db
+.DS_Store

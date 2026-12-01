@@ -1,0 +1,13 @@
+# Normalize line endings in the object store; check out per-platform by default.
+* text=auto
+
+# Go sources must be LF so gofmt-based CI is stable everywhere.
+*.go text eol=lf
+*.mod text eol=lf
+*.sum text eol=lf
+
+# Windows batch files need CRLF for cmd.exe.
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+
+*.md text
