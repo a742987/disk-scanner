@@ -40,12 +40,12 @@ func Table(w io.Writer, o *scanner.Outcome, p TableParams) {
 	}
 	for _, r := range rows {
 		fmt.Fprintf(w, "%12s  %12s  %8s  %s\n",
-			sizex.Human(r.Bytes), commas(r.Files), commas(r.Denied), r.Path)
+			sizex.Human(r.Bytes), Commas(r.Files), Commas(r.Denied), r.Path)
 	}
 
 	fmt.Fprintf(w, "\nDone in %.1fs. Scanned %s folders, %s files, %s inaccessible entries.\n",
 		o.Elapsed.Seconds(),
-		commas(o.Stats.DirsScanned), commas(o.Stats.FilesSeen), commas(o.Stats.Inaccessible))
+		Commas(o.Stats.DirsScanned), Commas(o.Stats.FilesSeen), Commas(o.Stats.Inaccessible))
 
 	if len(o.AccessErrors) > 0 {
 		fmt.Fprint(w, "\nPaths that still could not be read as administrator:\n")
@@ -57,7 +57,7 @@ func Table(w io.Writer, o *scanner.Outcome, p TableParams) {
 			fmt.Fprintf(w, "- %s: %s\n", ae.Path, ae.Err)
 		}
 		if rest := len(o.AccessErrors) - len(shown); rest > 0 {
-			fmt.Fprintf(w, "... %s more\n", commas(int64(rest)))
+			fmt.Fprintf(w, "... %s more\n", Commas(int64(rest)))
 		}
 	}
 }
@@ -65,9 +65,9 @@ func Table(w io.Writer, o *scanner.Outcome, p TableParams) {
 const rule = "------------------------------------------------------------------------------------------"
 
 // commas renders n with thousands separators, legacy f"{n:,}" style.
-func commas(n int64) string {
+func Commas(n int64) string {
 	if n < 0 {
-		return "-" + commas(-n)
+		return "-" + Commas(-n)
 	}
 	digits := fmt.Sprint(n)
 	groups := (len(digits) - 1) / 3

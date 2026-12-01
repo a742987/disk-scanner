@@ -7,6 +7,12 @@
 // parent is checked in turn. A child that completes before its parent is
 // scanned still aggregates correctly, because parent totals are additive.
 //
+// Work is distributed through an UNBOUNDED stack guarded by one mutex and
+// a sync.Cond — not a bounded channel: a bounded channel deadlocks when
+// every worker is simultaneously blocked sending its children while the
+// only possible receivers are those same workers (found on C:\Users with
+// real fan-out; the tmp-tree unit tests are too small to trigger it).
+//
 // Reparse points (junctions, symlinks) are never entered — following them
 // would double-count sizes and can loop forever. See package pathx.
 package scanner
@@ -94,23 +100,25 @@ type node struct {
 
 type job struct {
 	idx  int32
-	path string // name of nodes[idx]; carried so workers never touch shared state for it
+	path string // name of nodes[idx]; carried so workers never need a second lock for it
 }
 
 type scan struct {
 	opts Options
 	mu   sync.Mutex
+	wait *sync.Cond // signalled whenever stack gains work or scan ends
 
 	nodes   []node
 	index   map[string]int32
+	stack   []job // unbounded; traversal order does not affect the completion chain
+	pending int64 // queued + in-flight; reaches 0 exactly once, on completion
+	done    bool
+
 	results []Result
 	access  []AccessError
 	stats   Stats
 
-	jobs        chan job
-	pendingWork int64
-	finished    chan struct{}
-	finishOnce  sync.Once
+	stopReport chan struct{}
 }
 
 // Run scans root and returns the outcome. Errors from Run itself are fatal
@@ -134,13 +142,15 @@ func Run(ctx context.Context, root string, opts Options) (*Outcome, error) {
 	}
 
 	s := &scan{
-		opts:     opts,
-		index:    map[string]int32{normalized: 0},
-		nodes:    []node{{name: normalized, parent: -1}},
-		jobs:     make(chan job, opts.Workers*4+8),
-		finished: make(chan struct{}),
-		stats:    Stats{DirsSeen: 1}, // the root itself counts as seen
+		opts:       opts,
+		index:      map[string]int32{normalized: 0},
+		nodes:      []node{{name: normalized, parent: -1}},
+		stack:      []job{{idx: 0, path: normalized}},
+		pending:    1,
+		stats:      Stats{DirsSeen: 1}, // the root itself counts as seen
+		stopReport: make(chan struct{}),
 	}
+	s.wait = sync.NewCond(&s.mu)
 	started := time.Now()
 
 	var wg sync.WaitGroup
@@ -160,12 +170,8 @@ func Run(ctx context.Context, root string, opts Options) (*Outcome, error) {
 		}()
 	}
 
-	s.pendingWork = 1
-	s.jobs <- job{idx: 0, path: normalized}
-
 	wg.Wait()
-	// The reporter retires on s.finished (normal end) or ctx (cancel);
-	// waiting here guarantees OnProgress never runs after Run returns.
+	close(s.stopReport)
 	pwg.Wait()
 
 	outcome := &Outcome{
@@ -198,63 +204,62 @@ func sortResults(rs []Result) {
 
 func (s *scan) worker(ctx context.Context) {
 	for {
-		select {
-		case <-ctx.Done():
-			return
-		case j, ok := <-s.jobs:
-			if !ok {
-				return
-			}
-			s.process(ctx, j)
+		s.mu.Lock()
+		for !s.done && len(s.stack) == 0 {
+			s.wait.Wait()
 		}
+		if s.done {
+			s.mu.Unlock()
+			return
+		}
+		j := s.stack[len(s.stack)-1]
+		s.stack = s.stack[:len(s.stack)-1]
+		s.mu.Unlock()
+
+		s.process(ctx, j)
 	}
 }
 
 // process reads one directory (outside the lock — this is the slow I/O)
 // and then merges its outcome into the shared tree (inside the lock).
 func (s *scan) process(ctx context.Context, j job) {
-	path := j.path
-
 	var own, files, denied int64
 	var children []string
 	var errs []AccessError
 
-	entries, readErr := readDir(path)
-	for _, e := range entries {
-		kind, fi, kerr := pathx.Kind(e)
-		switch kind {
-		case pathx.KindDir:
-			children = append(children, pathx.Join(path, e.Name()))
-		case pathx.KindFile:
-			own += fi.Size()
-			files++
-		case pathx.KindSkip:
-			if kerr != nil {
-				denied++
-				errs = append(errs, AccessError{
-					Path: pathx.Display(pathx.Join(path, e.Name())),
-					Err:  describeErr(kerr),
-				})
+	if ctx.Err() == nil {
+		entries, readErr := readDir(j.path)
+		for _, e := range entries {
+			kind, fi, kerr := pathx.Kind(e)
+			switch kind {
+			case pathx.KindDir:
+				children = append(children, pathx.Join(j.path, e.Name()))
+			case pathx.KindFile:
+				own += fi.Size()
+				files++
+			case pathx.KindSkip:
+				if kerr != nil {
+					denied++
+					errs = append(errs, AccessError{
+						Path: pathx.Display(pathx.Join(j.path, e.Name())),
+						Err:  describeErr(kerr),
+					})
+				}
 			}
 		}
-	}
-	if readErr != nil {
-		// readdir failed (access denied / vanished): keep partial
-		// entries, record one access error for the folder itself.
-		denied++
-		errs = append(errs, AccessError{Path: pathx.Display(path), Err: describeErr(readErr)})
-	}
-
-	if ctx.Err() != nil {
-		children = nil // cancelled: fold in what we have, enqueue nothing
+		if readErr != nil {
+			// readdir failed (access denied / vanished): keep partial
+			// entries, record one access error for the folder itself.
+			denied++
+			errs = append(errs, AccessError{Path: pathx.Display(j.path), Err: describeErr(readErr)})
+		}
 	}
 
 	s.mu.Lock()
 	// Register children FIRST: appending may reallocate s.nodes, and a
 	// pointer into the old backing array would silently swallow the
-	// pending/totals writes below (this exact bug is why the order is
-	// pinned down here and covered by TestWorkersParity).
-	var queue []job
+	// pending writes below (this exact bug is pinned by TestWorkersParity).
+	nAdded := 0
 	for _, child := range children {
 		if _, seen := s.index[child]; seen {
 			continue // already discovered through another spelling
@@ -262,8 +267,9 @@ func (s *scan) process(ctx context.Context, j job) {
 		id := int32(len(s.nodes))
 		s.nodes = append(s.nodes, node{name: child, parent: j.idx})
 		s.index[child] = id
+		s.stack = append(s.stack, job{idx: id, path: child})
 		s.stats.DirsSeen++
-		queue = append(queue, job{idx: id, path: child})
+		nAdded++
 	}
 
 	n := &s.nodes[j.idx]
@@ -272,39 +278,24 @@ func (s *scan) process(ctx context.Context, j job) {
 	n.scanned = true
 	n.files += files
 	n.denied += denied
-	n.pending += int32(len(queue))
+	n.pending += int32(nAdded)
 	s.stats.DirsScanned++
 	s.stats.FilesSeen += files
 	s.stats.Inaccessible += denied
 	s.access = append(s.access, errs...)
 
-	// Count children before releasing the lock, then decrement self:
-	// pendingWork can only hit zero when every child has also been merged,
-	// so the closing worker knows the queue is genuinely drained.
-	s.pendingWork += int64(len(queue))
+	if nAdded > 0 {
+		s.wait.Broadcast() // wake idle workers for the fresh stack
+	}
+	s.pending += int64(nAdded) - 1 // children queued, self finished
 	if n.pending == 0 {
 		s.completeChain(j.idx)
 	}
-	s.pendingWork--
-	done := s.pendingWork == 0
+	if s.pending == 0 {
+		s.done = true
+		s.wait.Broadcast()
+	}
 	s.mu.Unlock()
-
-	// Send outside the lock: a lock-held blocking send could deadlock
-	// against workers waiting for the lock. The pendingWork accounting
-	// guarantees no live work is still queued to send when done==true.
-	for _, q := range queue {
-		select {
-		case s.jobs <- q:
-		case <-ctx.Done():
-			return
-		}
-	}
-	if done {
-		s.finishOnce.Do(func() {
-			close(s.jobs)
-			close(s.finished)
-		})
-	}
 }
 
 // completeChain walks the pending-children chain upward, finalizing folders
@@ -346,7 +337,7 @@ func (s *scan) reportProgress(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
-		case <-s.finished:
+		case <-s.stopReport:
 			return
 		case <-tick.C:
 			s.mu.Lock()
@@ -363,5 +354,5 @@ func readDir(path string) ([]fs.DirEntry, error) {
 		return nil, err
 	}
 	defer f.Close()
-	return f.ReadDir(-1) // unsorted, partial results kept on error
+	return f.ReadDir(-1) // unsorted; partial results kept on error
 }

@@ -81,8 +81,8 @@ func TestCommas(t *testing.T) {
 		{0, "0"}, {999, "999"}, {1000, "1,000"}, {1234567, "1,234,567"}, {100, "100"},
 	}
 	for _, c := range cases {
-		if got := commas(c.in); got != c.want {
-			t.Errorf("commas(%d) = %q, want %q", c.in, got, c.want)
+		if got := Commas(c.in); got != c.want {
+			t.Errorf("Commas(%d) = %q, want %q", c.in, got, c.want)
 		}
 	}
 }

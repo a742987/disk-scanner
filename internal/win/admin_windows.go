@@ -1,0 +1,56 @@
+//go:build windows
+
+package win
+
+import (
+	"errors"
+	"fmt"
+
+	"golang.org/x/sys/windows"
+)
+
+// IsAdmin reports whether the current process runs elevated (the legacy
+// shell32!IsUserAnAdmin check, expressed via the token elevation flag).
+func IsAdmin() bool {
+	var token windows.Token
+	if err := windows.OpenProcessToken(windows.CurrentProcess(), windows.TOKEN_QUERY, &token); err != nil {
+		return false
+	}
+	defer token.Close()
+	return token.IsElevated()
+}
+
+// Elevate relaunches the current executable with full argv through the
+// "runas" verb (UAC prompt), mirroring the legacy self-elevation step of
+// scan_all_drives.ps1. The caller must exit right after success.
+func Elevate(exePath string, args []string) error {
+	verb, err := windows.UTF16PtrFromString("runas")
+	if err != nil {
+		return err
+	}
+	file, err := windows.UTF16PtrFromString(exePath)
+	if err != nil {
+		return err
+	}
+	params, err := windows.UTF16PtrFromString(CommandLine(args))
+	if err != nil {
+		return err
+	}
+	dir, err := windows.UTF16PtrFromString(parentDir(exePath))
+	if err != nil {
+		return err
+	}
+	if err := windows.ShellExecute(0, verb, file, params, dir, windows.SW_SHOWNORMAL); err != nil {
+		return fmt.Errorf("elevation failed: %w", shellExecuteErr(err))
+	}
+	return nil
+}
+
+// shellExecuteErr maps the UAC "No" click to a readable message.
+func shellExecuteErr(err error) error {
+	var errno windows.Errno
+	if errors.As(err, &errno) && int(errno) == 1223 /* ERROR_CANCELLED */ {
+		return errors.New("declined at the UAC prompt")
+	}
+	return err
+}
