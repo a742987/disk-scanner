@@ -23,16 +23,28 @@ import (
 	"github.com/a742987/disk-scanner/internal/win"
 )
 
+// toolName identifies the scanner inside machine-readable output.
+const toolName = "disk-scanner"
+
 // Seams overridden in tests.
 var (
 	isAdminFunc     = win.IsAdmin
 	elevateFunc     = win.Elevate
+	canElevateFunc  = win.CanElevate
 	fixedDrivesFunc = win.FixedDrives
 	goos            = runtime.GOOS
 )
 
 // Run is the command entry point: args exclude the program name.
 func Run(args []string, stdout, stderr io.Writer) int {
+	return RunWithContext(context.Background(), args, stdout, stderr)
+}
+
+// RunWithContext threads cancellation (SIGINT via main, per-scan
+// --timeout) through to the scanner; on cancellation machine outputs
+// (v2 envelope, batch scan_report.json) still receive the partial,
+// finalized results with complete=false.
+func RunWithContext(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	act, opts, err := Parse(args)
 	if err != nil {
 		fmt.Fprintf(stderr, "disk-scanner: %v\n", err)
@@ -52,11 +64,13 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return runCompletion(opts, stdout, stderr)
 	case actionComplete:
 		return runComplete(opts, stdout)
+	case actionSetup:
+		return runSetup(opts, stdout, stderr)
 	}
-	return runScan(args, opts, stdout, stderr)
+	return runScan(ctx, args, opts, stdout, stderr)
 }
 
-func runScan(rawArgs []string, o *Options, stdout, stderr io.Writer) int {
+func runScan(ctx context.Context, rawArgs []string, o *Options, stdout, stderr io.Writer) int {
 	workers := resolveWorkers(o)
 	if o.Top < 0 {
 		o.Top = 0
@@ -77,17 +91,30 @@ func runScan(rawArgs []string, o *Options, stdout, stderr io.Writer) int {
 	}
 
 	batch := len(roots) > 1 || o.OutDir != ""
-	if batch && (o.CSV != "" || o.JSON != "" || o.AccessLog != "") {
-		fmt.Fprintln(stderr, "disk-scanner: --csv/--json/--access-log are single-root outputs; batch mode writes all reports under --out-dir")
+	if batch && (o.CSV != "" || o.JSON != "" || o.AccessLog != "" || o.Report != "") {
+		fmt.Fprintln(stderr, "disk-scanner: --csv/--json/--access-log/--report are single-root outputs; batch mode writes all reports (incl. scan_report.json) under --out-dir")
 		return ExitUsage
 	}
 	if !batch {
+		// At most one data sink may stream to stdout, and a streaming
+		// sink suppresses the console table so pipes get payload only.
+		dashCount := 0
+		for _, t := range []string{o.CSV, o.JSON, o.AccessLog, o.Report} {
+			if t == "-" {
+				dashCount++
+			}
+		}
+		if dashCount > 1 {
+			fmt.Fprintln(stderr, "disk-scanner: only one of --csv/--json/--access-log/--report may be '-' (stdout)")
+			return ExitUsage
+		}
 		// Legacy pre-flight: output directories must already exist.
+		// "-" streams to stdout and needs no directory.
 		for _, ft := range [][2]string{
-			{"--csv", o.CSV}, {"--json", o.JSON}, {"--access-log", o.AccessLog},
+			{"--csv", o.CSV}, {"--json", o.JSON}, {"--access-log", o.AccessLog}, {"--report", o.Report},
 		} {
 			flag, target := ft[0], ft[1]
-			if target == "" {
+			if target == "" || target == "-" {
 				continue
 			}
 			dir := filepath.Dir(target)
@@ -99,9 +126,9 @@ func runScan(rawArgs []string, o *Options, stdout, stderr io.Writer) int {
 	}
 
 	if batch {
-		return runBatch(roots, o, workers, stdout, stderr)
+		return runBatch(ctx, roots, o, workers, stdout, stderr)
 	}
-	return runSingle(roots[0], o, workers, stdout, stderr)
+	return runSingle(ctx, roots[0], o, workers, stdout, stderr)
 }
 
 // privilegeGate mirrors the legacy admin enforcement, plus the opt-in
@@ -111,6 +138,15 @@ func privilegeGate(rawArgs []string, o *Options, stdout, stderr io.Writer) (int,
 		return 0, false
 	}
 	if o.Elevate {
+		if !canElevateFunc() || headlessEnv() {
+			// A UAC prompt cannot reach a human here (no console/desktop
+			// session, or the harness declared itself non-interactive).
+			// ShellExecute would strand an invisible child process whose
+			// output nobody can collect — fail fast with guidance instead.
+			fmt.Fprintln(stderr, "disk-scanner: --elevate needs an interactive desktop session for the UAC prompt; this one cannot show it.")
+			fmt.Fprintln(stderr, "Run from an already-elevated host, or pass --allow-non-admin and treat the Denied column as unread.")
+			return ExitAdmin, true
+		}
 		exe, err := os.Executable()
 		if err != nil {
 			fmt.Fprintf(stderr, "disk-scanner: cannot locate own executable for elevation: %v\n", err)
@@ -126,6 +162,16 @@ func privilegeGate(rawArgs []string, o *Options, stdout, stderr io.Writer) (int,
 	fmt.Fprintln(stderr, "This tool must run from an elevated Administrator terminal for full-drive scans.")
 	fmt.Fprintln(stderr, "Reopen the shell as Administrator, add --elevate, or pass --allow-non-admin to proceed anyway.")
 	return ExitAdmin, true
+}
+
+// headlessEnv lets an automation harness (agent runner, CI, SSH) declare
+// "no human in front of this session" even when Windows reports a console.
+func headlessEnv() bool {
+	switch strings.ToLower(os.Getenv("DISK_SCANNER_NONINTERACTIVE")) {
+	case "1", "true", "yes", "on":
+		return true
+	}
+	return false
 }
 
 func resolveRoots(o *Options) ([]string, error) {
@@ -163,7 +209,31 @@ func resolveRoots(o *Options) ([]string, error) {
 	return roots, nil
 }
 
-func runSingle(root string, o *Options, workers int, stdout, stderr io.Writer) int {
+// scanCtx derives a per-root scan context: outer cancellation (signals)
+// plus the optional --timeout deadline.
+func scanCtx(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc) {
+	if d > 0 {
+		return context.WithTimeout(ctx, d)
+	}
+	return context.WithCancel(ctx)
+}
+
+// scanStatus maps a scanner.Run error to the v2 envelope vocabulary and
+// reports whether partial results are available alongside the error.
+func scanStatus(err error) (status, errText string) {
+	switch {
+	case err == nil:
+		return report.StatusOK, ""
+	case errors.Is(err, context.DeadlineExceeded):
+		return report.StatusTimeout, err.Error()
+	case errors.Is(err, context.Canceled):
+		return report.StatusInterrupted, err.Error()
+	default:
+		return report.StatusFailed, err.Error()
+	}
+}
+
+func runSingle(ctx context.Context, root string, o *Options, workers int, stdout, stderr io.Writer) int {
 	var pmu sync.Mutex
 	sc := scanner.Options{
 		MinSize:     o.MinSize,
@@ -173,34 +243,73 @@ func runSingle(root string, o *Options, workers int, stdout, stderr io.Writer) i
 	if o.Verbose {
 		sc.OnProgress = progressPrinter(stderr, &pmu, "")
 	}
-	out, err := scanner.Run(context.Background(), root, sc)
-	if err != nil {
-		fmt.Fprintf(stderr, "disk-scanner: %v\n", err)
+	sctx, cancel := scanCtx(ctx, o.Timeout)
+	defer cancel()
+	out, scanErr := scanner.Run(sctx, root, sc)
+	status, errText := scanStatus(scanErr)
+	if scanErr != nil && (status == report.StatusFailed || out == nil) {
+		fmt.Fprintf(stderr, "disk-scanner: %v\n", scanErr)
 		return ExitNoRootDir
 	}
-	report.Table(stdout, out, report.TableParams{
-		Root: out.Root, MinSize: o.MinSize, Workers: workers, Top: o.Top,
-	})
-	if o.CSV != "" {
-		if err := report.CSVFile(o.CSV, out.Results); err != nil {
-			fmt.Fprintf(stderr, "disk-scanner: writing CSV: %v\n", err)
-			return ExitPartial
-		}
-		fmt.Fprintf(stdout, "CSV written to: %s\n", o.CSV)
+	if scanErr != nil {
+		fmt.Fprintf(stderr, "disk-scanner: scan incomplete (%s); artifacts below cover only the folders whose aggregation had finalized\n", status)
 	}
-	if o.JSON != "" {
-		if err := report.JSONFile(o.JSON, out.Results); err != nil {
-			fmt.Fprintf(stderr, "disk-scanner: writing JSON: %v\n", err)
-			return ExitPartial
-		}
-		fmt.Fprintf(stdout, "JSON written to: %s\n", o.JSON)
+	// A stdout data sink claims the stream: no human table on top of it.
+	streamOut := o.CSV == "-" || o.JSON == "-" || o.AccessLog == "-" || o.Report == "-"
+	if !streamOut {
+		report.Table(stdout, out, report.TableParams{
+			Root: out.Root, MinSize: o.MinSize, Workers: workers, Top: o.Top,
+		})
 	}
-	if o.AccessLog != "" {
-		if err := report.AccessLogFile(o.AccessLog, out.AccessErrors); err != nil {
-			fmt.Fprintf(stderr, "disk-scanner: writing access log: %v\n", err)
+
+	// writeSink unifies the file-or-"-"-to-stdout pattern; the "written
+	// to" echo is legacy-console parity and intentionally skipped for
+	// streams so pipes receive payload only.
+	writeSink := func(label, target string, toFile func(string) error, toStream func(io.Writer) error) int {
+		if target == "" {
+			return ExitOK
+		}
+		if target == "-" {
+			if err := toStream(stdout); err != nil {
+				fmt.Fprintf(stderr, "disk-scanner: writing %s: %v\n", label, err)
+				return ExitPartial
+			}
+			return ExitOK
+		}
+		if err := toFile(target); err != nil {
+			fmt.Fprintf(stderr, "disk-scanner: writing %s: %v\n", label, err)
 			return ExitPartial
 		}
-		fmt.Fprintf(stdout, "Access log written to: %s\n", o.AccessLog)
+		fmt.Fprintf(stdout, "%s written to: %s\n", label, target)
+		return ExitOK
+	}
+
+	if code := writeSink("CSV", o.CSV,
+		func(p string) error { return report.CSVFile(p, out.Results) },
+		func(w io.Writer) error { return report.CSVWriter(w, out.Results) }); code != ExitOK {
+		return code
+	}
+	if code := writeSink("JSON", o.JSON,
+		func(p string) error { return report.JSONFile(p, out.Results) },
+		func(w io.Writer) error { return report.JSONWriter(w, out.Results) }); code != ExitOK {
+		return code
+	}
+	if code := writeSink("Access log", o.AccessLog,
+		func(p string) error { return report.AccessLogFile(p, out.AccessErrors) },
+		func(w io.Writer) error { return report.AccessLogWriter(w, out.AccessErrors) }); code != ExitOK {
+		return code
+	}
+	env := report.MakeEnvelope(report.EnvelopeParams{
+		Tool: toolName, Version: Version(), Root: out.Root,
+		ThresholdBytes: o.MinSize, Workers: workers,
+	}, status, errText, out)
+	if code := writeSink("Report", o.Report,
+		func(p string) error { return report.EnvelopeFile(p, env) },
+		func(w io.Writer) error { return report.EnvelopeWriter(w, env) }); code != ExitOK {
+		return code
+	}
+	if scanErr != nil {
+		return ExitPartial
 	}
 	return ExitOK
 }
@@ -213,7 +322,7 @@ type rootResult struct {
 	seconds float64
 }
 
-func runBatch(roots []string, o *Options, workers int, stdout, stderr io.Writer) int {
+func runBatch(ctx context.Context, roots []string, o *Options, workers int, stdout, stderr io.Writer) int {
 	outDir := o.OutDir
 	if outDir == "" || outDir == "auto" {
 		outDir = "scan_results_" + time.Now().Format("20060102_150405")
@@ -255,24 +364,26 @@ func runBatch(roots []string, o *Options, workers int, stdout, stderr io.Writer)
 	fmt.Fprintln(stdout)
 
 	var pmu sync.Mutex
-	ctx := context.Background()
 	results := make(chan rootResult, len(scannable))
 	for i, root := range scannable {
 		go func(root, label string) {
 			started := time.Now()
+			sctx, cancel := scanCtx(ctx, o.Timeout)
+			defer cancel()
 			sc := scanner.Options{
 				MinSize: o.MinSize, Workers: workers, IncludeRoot: o.IncludeRoot,
 			}
 			if o.Verbose {
 				sc.OnProgress = progressPrinter(stderr, &pmu, label+": ")
 			}
-			out, err := scanner.Run(ctx, root, sc)
+			out, err := scanner.Run(sctx, root, sc)
 			secs := math.Round(time.Since(started).Seconds()*10) / 10
 			results <- rootResult{root: root, label: label, outcome: out, err: err, seconds: secs}
 		}(root, rts[i])
 	}
 
 	summary := make([]report.SummaryRow, 0, len(scannable))
+	envs := make([]report.Envelope, 0, len(scannable))
 	failed := 0
 	for range scannable {
 		r := <-results
@@ -281,16 +392,22 @@ func runBatch(roots []string, o *Options, workers int, stdout, stderr io.Writer)
 		accessPath := filepath.Join(absOut, "large_folders_"+r.label+"_access_errors.txt")
 		runLogPath := filepath.Join(absOut, "large_folders_"+r.label+"_run.log")
 
+		status, errText := scanStatus(r.err)
+		partial := r.err != nil && status != report.StatusFailed
 		code := 0
 		var logb bytes.Buffer
 		if r.err != nil {
-			code = ExitNoRootDir
-			if errors.Is(r.err, context.Canceled) || errors.Is(r.err, context.DeadlineExceeded) {
+			if partial {
 				code = ExitPartial
+			} else {
+				code = ExitNoRootDir
 			}
-			fmt.Fprintf(&logb, "Scan failed for %s: %v\n", r.root, r.err)
 			failed++
-		} else {
+		}
+		if r.outcome != nil {
+			if partial {
+				fmt.Fprintf(&logb, "Scan incomplete (%s): table covers only finalized folders; %v\n\n", status, r.err)
+			}
 			report.Table(&logb, r.outcome, report.TableParams{
 				Root: r.outcome.Root, MinSize: o.MinSize, Workers: workers, Top: o.Top,
 			})
@@ -302,6 +419,8 @@ func runBatch(roots []string, o *Options, workers int, stdout, stderr io.Writer)
 			if err := report.AccessLogFile(accessPath, r.outcome.AccessErrors); err != nil {
 				fmt.Fprintf(stderr, "disk-scanner: writing %s: %v\n", accessPath, err)
 			}
+		} else {
+			fmt.Fprintf(&logb, "Scan failed for %s: %v\n", r.root, r.err)
 		}
 		if err := os.WriteFile(runLogPath, logb.Bytes(), 0o644); err != nil {
 			fmt.Fprintf(stderr, "disk-scanner: writing %s: %v\n", runLogPath, err)
@@ -317,6 +436,10 @@ func runBatch(roots []string, o *Options, workers int, stdout, stderr io.Writer)
 			Drive: r.root, ExitCode: code, Seconds: r.seconds,
 			Csv: csvPath, AccessLog: accessPath, RunLog: runLogPath,
 		})
+		envs = append(envs, report.MakeEnvelope(report.EnvelopeParams{
+			Tool: toolName, Version: Version(), Root: r.root,
+			ThresholdBytes: o.MinSize, Workers: workers,
+		}, status, errText, r.outcome))
 	}
 
 	sort.Slice(summary, func(i, j int) bool { return summary[i].Drive < summary[j].Drive })
@@ -325,8 +448,15 @@ func runBatch(roots []string, o *Options, workers int, stdout, stderr io.Writer)
 		fmt.Fprintf(stderr, "disk-scanner: writing summary: %v\n", err)
 		return ExitPartial
 	}
+	sort.Slice(envs, func(i, j int) bool { return envs[i].Root < envs[j].Root })
+	reportPath := filepath.Join(absOut, "scan_report.json")
+	if err := report.ScanReportFile(reportPath, envs); err != nil {
+		fmt.Fprintf(stderr, "disk-scanner: writing machine report: %v\n", err)
+		return ExitPartial
+	}
 	fmt.Fprintln(stdout, "All done.")
 	fmt.Fprintf(stdout, "Summary: %s\n", summaryPath)
+	fmt.Fprintf(stdout, "Machine report: %s\n", reportPath)
 	fmt.Fprintf(stdout, "Result directory: %s\n", absOut)
 
 	switch {

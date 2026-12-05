@@ -19,6 +19,7 @@ package scanner
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -122,8 +123,14 @@ type scan struct {
 }
 
 // Run scans root and returns the outcome. Errors from Run itself are fatal
-// (bad options, root unreadable, cancellation); per-entry access failures
-// are collected in Outcome.AccessErrors instead.
+// (bad options, root unreadable); per-entry access failures are collected
+// in Outcome.AccessErrors instead.
+//
+// On cancellation (context.Canceled / DeadlineExceeded) Run returns a
+// NON-NIL, PARTIAL Outcome together with the context error: results then
+// contain only the folders whose completion chain had already finalized.
+// Callers that can present partial data (the v2 report envelope) must mark
+// it incomplete; callers that cannot must treat it as a failed scan.
 func Run(ctx context.Context, root string, opts Options) (*Outcome, error) {
 	if opts.Workers < 1 {
 		return nil, fmt.Errorf("scanner: Workers must be >= 1, got %d", opts.Workers)
@@ -135,6 +142,7 @@ func Run(ctx context.Context, root string, opts Options) (*Outcome, error) {
 	normalized := pathx.Normalize(root)
 	fi, err := os.Stat(normalized)
 	if err != nil {
+		scrubPathError(err) // invariant #1: no "\\?\" in emitted text
 		return nil, fmt.Errorf("scanner: root %q: %w", pathx.Display(root), err)
 	}
 	if !fi.IsDir() {
@@ -183,10 +191,8 @@ func Run(ctx context.Context, root string, opts Options) (*Outcome, error) {
 	}
 	sortResults(outcome.Results)
 
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	return outcome, nil
+	// Cancellation keeps the partial outcome above; see the Run contract.
+	return outcome, ctx.Err()
 }
 
 func sortResults(rs []Result) {
@@ -345,6 +351,17 @@ func (s *scan) reportProgress(ctx context.Context) {
 			s.mu.Unlock()
 			s.opts.OnProgress(stats)
 		}
+	}
+}
+
+// scrubPathError strips the extended-length prefix from the path embedded
+// in a filesystem error. Access-error texts are already clean because
+// describeErr renders only the errno; the fatal root error keeps its
+// wrapping, so the PathError itself must be rewritten.
+func scrubPathError(err error) {
+	var pe *fs.PathError
+	if errors.As(err, &pe) {
+		pe.Path = pathx.Display(pe.Path)
 	}
 }
 

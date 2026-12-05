@@ -46,6 +46,17 @@ func Elevate(exePath string, args []string) error {
 	return nil
 }
 
+var procGetConsoleWindow = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetConsoleWindow")
+
+// CanElevate reports whether a UAC prompt could actually reach a human:
+// a process without a console (service, detached agent/CI runner) cannot
+// show the secure-desktop dialog, so --elevate must fail fast rather than
+// strand an invisible elevated child nobody can collect output from.
+func CanElevate() bool {
+	hwnd, _, _ := procGetConsoleWindow.Call()
+	return hwnd != 0
+}
+
 // shellExecuteErr maps the UAC "No" click to a readable message.
 func shellExecuteErr(err error) error {
 	var errno windows.Errno

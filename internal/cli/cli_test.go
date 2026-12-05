@@ -2,9 +2,12 @@ package cli
 
 import (
 	"bytes"
+	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -19,6 +22,15 @@ func stubAdmin(t *testing.T, admin bool) {
 	prev := isAdminFunc
 	isAdminFunc = func() bool { return admin }
 	t.Cleanup(func() { isAdminFunc = prev })
+}
+
+// stubCanElevate pins the console-availability seam so gate tests never
+// depend on whether the runner happens to own an interactive console.
+func stubCanElevate(t *testing.T, can bool) {
+	t.Helper()
+	prev := canElevateFunc
+	canElevateFunc = func() bool { return can }
+	t.Cleanup(func() { canElevateFunc = prev })
 }
 
 func TestParseInterspersed(t *testing.T) {
@@ -221,6 +233,10 @@ func TestRunMissingRoots(t *testing.T) {
 	if code := Run([]string{gone, "--workers", "1"}, &stdout, &stderr); code != ExitNoRootDir {
 		t.Errorf("single missing exit = %d, want 4", code)
 	}
+	// Invariant #1 also covers fatal stderr text, not just artifacts.
+	if strings.Contains(stderr.String(), `\\?\`) {
+		t.Errorf("extended-length prefix leaked into error text: %s", stderr.String())
+	}
 
 	tree := makeTree(t)
 	outDir := filepath.Join(t.TempDir(), "b")
@@ -234,6 +250,7 @@ func TestRunMissingRoots(t *testing.T) {
 
 func TestPrivilegeGate(t *testing.T) {
 	stubAdmin(t, false)
+	stubCanElevate(t, true) // the success path below must not probe the real console
 	tree := makeTree(t)
 	var stdout, stderr bytes.Buffer
 
@@ -244,16 +261,38 @@ func TestPrivilegeGate(t *testing.T) {
 		t.Errorf("--allow-non-admin exit = %d, want 0", code)
 	}
 
+	// Headless sessions (no console, or the harness declared itself
+	// non-interactive) must fail fast WITHOUT launching a UAC child.
+	relaunched := false
+	prevElevate := elevateFunc
+	elevateFunc = func(string, []string) error { relaunched = true; return nil }
+	t.Cleanup(func() { elevateFunc = prevElevate })
+
+	canElevateFunc = func() bool { return false }
+	if code := Run([]string{tree, "--elevate"}, &stdout, &stderr); code != ExitAdmin {
+		t.Errorf("no-console --elevate exit = %d, want 3", code)
+	}
+	if !strings.Contains(stderr.String(), "interactive desktop") {
+		t.Errorf("headless guidance missing: %s", stderr.String())
+	}
+	t.Setenv("DISK_SCANNER_NONINTERACTIVE", "1")
+	canElevateFunc = func() bool { return true }
+	if code := Run([]string{tree, "--elevate"}, &stdout, &stderr); code != ExitAdmin {
+		t.Errorf("env non-interactive --elevate exit = %d, want 3", code)
+	}
+	if relaunched {
+		t.Error("unreachable UAC must not relaunch the process")
+	}
+	t.Setenv("DISK_SCANNER_NONINTERACTIVE", "")
+
 	// --elevate must relaunch with the FULL original argv (legacy PRD
 	// invariant: parameters must survive elevation).
 	var gotExe string
 	var gotArgs []string
-	prevElevate := elevateFunc
 	elevateFunc = func(exe string, args []string) error {
 		gotExe, gotArgs = exe, args
 		return nil
 	}
-	t.Cleanup(func() { elevateFunc = prevElevate })
 	rawArgs := []string{tree, "--elevate", "--min-size", "2GB", "--top", "7"}
 	if code := Run(rawArgs, &stdout, &stderr); code != ExitOK {
 		t.Fatalf("elevate exit = %d", code)
@@ -353,6 +392,223 @@ func TestCompleteProtocol(t *testing.T) {
 	Run([]string{"__complete", "--line", "disk-scanner completion ba"}, &stdout, &stderr)
 	if !strings.Contains(stdout.String(), "bash\t") {
 		t.Errorf("shell completion missing: %q", stdout.String())
+	}
+
+	// setup subcommand: name, local flags, --agent values
+	stdout.Reset()
+	Run([]string{"__complete", "--line", "disk-scanner -se"}, &stdout, &stderr)
+	if !strings.Contains(stdout.String(), "setup\t") {
+		t.Errorf("setup subcommand candidate missing: %q", stdout.String())
+	}
+	stdout.Reset()
+	Run([]string{"__complete", "--line", "disk-scanner setup --ag"}, &stdout, &stderr)
+	if !strings.Contains(stdout.String(), "--agent\t") {
+		t.Errorf("setup flag completion missing: %q", stdout.String())
+	}
+	stdout.Reset()
+	Run([]string{"__complete", "--line", "disk-scanner setup --agent "}, &stdout, &stderr)
+	if !strings.Contains(stdout.String(), "claude\t") {
+		t.Errorf("--agent value completion missing: %q", stdout.String())
+	}
+}
+
+func TestRunStdoutStreams(t *testing.T) {
+	stubAdmin(t, true)
+	tree := makeTree(t)
+	var stdout, stderr bytes.Buffer
+
+	// A "-" sink claims stdout: no table, no "written to" echo, pure JSON.
+	code := Run([]string{tree, "--min-size", "1KB", "--workers", "2", "--json", "-"}, &stdout, &stderr)
+	if code != ExitOK {
+		t.Fatalf("exit = %d, stderr %s", code, stderr.String())
+	}
+	raw := stdout.String()
+	if strings.Contains(raw, "Large folders under") || strings.Contains(raw, "written to:") {
+		t.Errorf("stdout polluted by table/echo:\n%s", raw)
+	}
+	var rows []map[string]any
+	if err := json.Unmarshal([]byte(raw), &rows); err != nil {
+		t.Fatalf("stdout is not pure JSON: %v\n%s", err, raw)
+	}
+	var found bool
+	for _, r := range rows {
+		if r["bytes"] == float64(5010) { // pack subtree, legacy values
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("5010-byte row missing from stream:\n%s", raw)
+	}
+	if !strings.HasSuffix(raw, "\n") {
+		t.Error("stream JSON must end with a newline")
+	}
+
+	// Two stdout sinks are ambiguous: usage error.
+	stdout.Reset()
+	stderr.Reset()
+	if code := Run([]string{tree, "--json", "-", "--report", "-"}, &stdout, &stderr); code != ExitUsage {
+		t.Errorf("double '-' exit = %d, want 2", code)
+	}
+	// Batch mode still rejects every single-root sink, --report included.
+	stdout.Reset()
+	stderr.Reset()
+	if code := Run([]string{tree, tree + "2", "--report", "x.json"}, &stdout, &stderr); code != ExitUsage {
+		t.Errorf("batch+report exit = %d, want 2", code)
+	}
+}
+
+func TestRunReportEnvelope(t *testing.T) {
+	stubAdmin(t, true)
+	tree := makeTree(t)
+	var stdout, stderr bytes.Buffer
+	code := Run([]string{tree, "--min-size", "1KB", "--workers", "2", "--report", "-"}, &stdout, &stderr)
+	if code != ExitOK {
+		t.Fatalf("exit = %d, stderr %s", code, stderr.String())
+	}
+	var env map[string]any
+	if err := json.Unmarshal(stdout.Bytes(), &env); err != nil {
+		t.Fatalf("envelope not JSON: %v\n%s", err, stdout.String())
+	}
+	if env["schema_version"] != float64(2) || env["tool"] != "disk-scanner" {
+		t.Errorf("envelope head = %v / %v", env["schema_version"], env["tool"])
+	}
+	if env["complete"] != true || env["status"] != "ok" {
+		t.Errorf("complete/status = %v / %v", env["complete"], env["status"])
+	}
+	stats, _ := env["stats"].(map[string]any)
+	if stats == nil || stats["dirs_scanned"].(float64) < 2 {
+		t.Errorf("stats = %v", env["stats"])
+	}
+	results, _ := env["results"].([]any)
+	if len(results) == 0 {
+		t.Fatalf("envelope has no results:\n%s", stdout.String())
+	}
+	row, _ := results[0].(map[string]any)
+	for _, key := range []string{"bytes", "human_size", "files", "inaccessible_entries", "path"} {
+		if _, ok := row[key]; !ok {
+			t.Errorf("result row missing legacy key %q: %v", key, row)
+		}
+	}
+
+	// File form writes a real file and echoes the notice.
+	out := t.TempDir()
+	stdout.Reset()
+	stderr.Reset()
+	code = Run([]string{tree, "--min-size", "1KB", "--workers", "2", "--report", filepath.Join(out, "e.json")}, &stdout, &stderr)
+	if code != ExitOK {
+		t.Fatalf("file report exit = %d, stderr %s", code, stderr.String())
+	}
+	if _, err := os.Stat(filepath.Join(out, "e.json")); err != nil {
+		t.Errorf("report file: %v", err)
+	}
+	if !strings.Contains(stdout.String(), "Report written to:") {
+		t.Errorf("missing notice: %s", stdout.String())
+	}
+}
+
+func TestRunTimeoutPartialEnvelope(t *testing.T) {
+	stubAdmin(t, true)
+	// Many dirs so the scan always outlasts the 1ns deadline — a timer
+	// race against a tiny tree would make this test flaky.
+	tree := t.TempDir()
+	for i := 0; i < 300; i++ {
+		if err := os.Mkdir(filepath.Join(tree, "d"+strconv.Itoa(i)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var stdout, stderr bytes.Buffer
+	code := Run([]string{tree, "--workers", "1", "--report", "-", "--timeout", "1ns"}, &stdout, &stderr)
+	if code != ExitPartial {
+		t.Fatalf("timeout exit = %d, want 1; stderr %s", code, stderr.String())
+	}
+	var env map[string]any
+	if err := json.Unmarshal(stdout.Bytes(), &env); err != nil {
+		t.Fatalf("partial envelope not JSON: %v\n%s", err, stdout.String())
+	}
+	if env["complete"] != false || env["status"] != "timeout" {
+		t.Errorf("complete/status = %v / %v, want false / timeout", env["complete"], env["status"])
+	}
+	if env["error"] == "" || env["error"] == nil {
+		t.Error("timeout envelopes must carry the error text")
+	}
+}
+
+func TestRunInterruptedViaContext(t *testing.T) {
+	stubAdmin(t, true)
+	// Deterministic cancellation path (what SIGINT reaches in main.go):
+	// a pre-cancelled parent context, no timers involved.
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	tree := makeTree(t)
+	var stdout, stderr bytes.Buffer
+	code := RunWithContext(ctx, []string{tree, "--workers", "1", "--report", "-"}, &stdout, &stderr)
+	if code != ExitPartial {
+		t.Fatalf("interrupted exit = %d, want 1; stderr %s", code, stderr.String())
+	}
+	var env map[string]any
+	if err := json.Unmarshal(stdout.Bytes(), &env); err != nil {
+		t.Fatalf("interrupted envelope not JSON: %v", err)
+	}
+	if env["complete"] != false || env["status"] != "interrupted" {
+		t.Errorf("complete/status = %v / %v, want false / interrupted", env["complete"], env["status"])
+	}
+}
+
+func TestRunTimeoutParseGuards(t *testing.T) {
+	stubAdmin(t, true)
+	tree := makeTree(t)
+	var stdout, stderr bytes.Buffer
+	// Bare numbers are not durations; neither are negatives.
+	if code := Run([]string{tree, "--timeout", "5"}, &stdout, &stderr); code != ExitUsage {
+		t.Errorf("--timeout 5 exit = %d, want 2", code)
+	}
+	if code := Run([]string{tree, "--timeout", "-3s"}, &stdout, &stderr); code != ExitUsage {
+		t.Errorf("negative --timeout exit = %d, want 2", code)
+	}
+}
+
+func TestRunBatchMachineReport(t *testing.T) {
+	stubAdmin(t, true)
+	treeA, treeB := makeTree(t), makeTree(t)
+	outDir := filepath.Join(t.TempDir(), "m")
+	var stdout, stderr bytes.Buffer
+	code := Run([]string{treeA, treeB, "--min-size", "1KB", "--workers", "2", "--out-dir", outDir}, &stdout, &stderr)
+	if code != ExitOK {
+		t.Fatalf("batch exit = %d, stderr %s", code, stderr.String())
+	}
+	raw, err := os.ReadFile(filepath.Join(outDir, "scan_report.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.HasPrefix(string(raw), bomStr) {
+		t.Error("scan_report.json must be plain UTF-8 (no BOM)")
+	}
+	if strings.HasSuffix(string(raw), "\n") {
+		t.Error("scan_report.json must not end with a newline")
+	}
+	var envs []map[string]any
+	if err := json.Unmarshal(raw, &envs); err != nil {
+		t.Fatalf("scan_report not JSON: %v", err)
+	}
+	if len(envs) != 2 {
+		t.Fatalf("envelopes = %d, want 2", len(envs))
+	}
+	prev := ""
+	for i, env := range envs {
+		if env["schema_version"] != float64(2) || env["complete"] != true || env["status"] != "ok" {
+			t.Errorf("env[%d] = %v/%v/%v", i, env["schema_version"], env["complete"], env["status"])
+		}
+		root, _ := env["root"].(string)
+		if root == "" || root < prev {
+			t.Errorf("envelopes not sorted by root: %q after %q", root, prev)
+		}
+		prev = root
+		if results, ok := env["results"].([]any); !ok || len(results) == 0 {
+			t.Errorf("env[%d] results = %v", i, env["results"])
+		}
+	}
+	if !strings.Contains(stdout.String(), "Machine report:") {
+		t.Errorf("missing machine report notice: %s", stdout.String())
 	}
 }
 

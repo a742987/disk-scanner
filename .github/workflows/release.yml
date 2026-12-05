@@ -41,14 +41,44 @@ jobs:
               -o "dist/$name" ./cmd/disk-scanner
           done
 
+      # Agent-facing assets (docs/ROADMAP.md P1): stable `latest` aliases so
+      # INSTALL.md never hard-codes a version, the skill pack as a release
+      # asset, a machine-readable manifest, and the bootstrap installers.
+      - name: Agent assets (latest aliases, skill, manifest, installers)
+        run: |
+          cd dist
+          cp ../skills/disk-scanner/SKILL.md SKILL.md
+          cp ../scripts/install.sh ../scripts/install.ps1 ../scripts/scan-as-admin.bat .
+          for target in windows/amd64 windows/arm64 linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
+            os="${target%/*}"; arch="${target#*/}"
+            ext=""; [ "$os" = windows ] && ext=".exe"
+            cp "disk-scanner_${VERSION}_${os}_${arch}${ext}" "disk-scanner-latest_${os}_${arch}${ext}"
+          done
+          BASE="https://github.com/${GITHUB_REPOSITORY}/releases/latest/download"
+          {
+            printf '{\n  "schema_version": 1,\n  "tool": "disk-scanner",\n  "version": "%s",\n  "assets": {\n' "$VERSION"
+            first=1
+            for target in windows/amd64 windows/arm64 linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
+              os="${target%/*}"; arch="${target#*/}"
+              ext=""; [ "$os" = windows ] && ext=".exe"
+              name="disk-scanner-latest_${os}_${arch}${ext}"
+              [ "$first" = 1 ] && first=0 || printf ',\n'
+              printf '    "%s_%s": {"file": "%s", "url": "%s/%s", "sha256": "%s"}' \
+                "$os" "$arch" "$name" "$BASE" "$name" "$(sha256sum "$name" | cut -d' ' -f1)"
+            done
+            printf '\n  },\n'
+            printf '  "skill": {"file": "SKILL.md", "url": "%s/SKILL.md", "sha256": "%s"},\n' \
+              "$BASE" "$(sha256sum SKILL.md | cut -d' ' -f1)"
+            printf '  "installers": {"ps1": "%s/install.ps1", "sh": "%s/install.sh"}\n' "$BASE" "$BASE"
+            printf '}\n'
+          } > agent-manifest.json
+          cat agent-manifest.json
+
       - name: Checksums
         run: |
           cd dist
-          sha256sum disk-scanner_* > checksums_sha256.txt
+          sha256sum disk-scanner_* SKILL.md agent-manifest.json install.sh install.ps1 scan-as-admin.bat > checksums_sha256.txt
           cat checksums_sha256.txt
-
-      - name: Package Windows helper script
-        run: cp scripts/scan-as-admin.bat dist/scan-as-admin.bat
 
       - name: Create GitHub Release
         env:

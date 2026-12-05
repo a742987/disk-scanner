@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/a742987/disk-scanner/internal/scanner"
 	"github.com/a742987/disk-scanner/internal/sizex"
@@ -31,6 +32,7 @@ const (
 	actionVersion
 	actionCompletion
 	actionComplete
+	actionSetup
 )
 
 // Options is the parsed command line.
@@ -39,9 +41,11 @@ type Options struct {
 	MinSize       int64
 	Workers       int
 	Top           int
+	Timeout       time.Duration // 0 = no deadline
 	CSV           string
 	JSON          string
 	AccessLog     string
+	Report        string // v2 envelope path, or "-" for stdout
 	OutDir        string // "" (single mode), "auto", or explicit dir
 	AllDrives     bool
 	IncludeRoot   bool
@@ -53,6 +57,12 @@ type Options struct {
 	AutoInstall     bool   // actionCompletion
 	CompleteLine    string // actionComplete
 	CompleteWord    string // actionComplete
+
+	SetupAgent       string // actionSetup: auto|claude|none
+	SetupSkillDir    string // actionSetup: explicit skills root
+	SetupCheck       bool   // actionSetup
+	SetupJSON        bool   // actionSetup
+	SetupPrintBinDir bool   // actionSetup
 }
 
 type flagDef struct {
@@ -65,9 +75,11 @@ var flagDefs = []flagDef{
 	{"min-size", true, "minimum folder size to report (default 1GB; e.g. 500MB, 2GB, 1.5TB)"},
 	{"workers", true, "scanner threads per root (default auto = min(32, cpus*4))"},
 	{"top", true, "rows in the console table, 0 = none (default 100)"},
-	{"csv", true, "write CSV report (single root, without --out-dir)"},
-	{"json", true, "write JSON report (single root, without --out-dir)"},
-	{"access-log", true, "write per-entry access errors (single root, without --out-dir)"},
+	{"timeout", true, "stop scanning after a duration like 90s or 10m (partial results kept)"},
+	{"csv", true, "write CSV report ('-' = stdout; single root, without --out-dir)"},
+	{"json", true, "write JSON report ('-' = stdout; single root, without --out-dir)"},
+	{"report", true, "write v2 machine-readable JSON envelope ('-' = stdout; see INSTALL.md)"},
+	{"access-log", true, "write per-entry access errors ('-' = stdout; single root, without --out-dir)"},
 	{"out-dir", true, "batch mode: scan_results_<timestamp>/ when auto (implied by multiple ROOTs)"},
 	{"all-drives", false, "scan every local fixed drive"},
 	{"include-root", false, "report the scanned root itself"},
@@ -94,6 +106,7 @@ func usage(b *strings.Builder) {
 Usage:
   disk-scanner [ROOT...] [OPTIONS]
   disk-scanner completion powershell|bash|zsh|fish [--auto-install]
+  disk-scanner setup [--agent auto|claude|none] [--skill-dir DIR] [--check [--json]]
 
 ROOT is a directory to scan; repeat for batch mode (default: C:\ on
 Windows, / elsewhere; --all-drives overrides).
@@ -112,10 +125,23 @@ Examples:
   disk-scanner C:\ --min-size 5GB --top 50
   disk-scanner C:\ D:\ --out-dir auto --verbose
   disk-scanner --all-drives --elevate
+  disk-scanner C:\ --report - --timeout 5m --allow-non-admin
+      # v2 envelope on stdout (table auto-suppressed for '-' streams) —
+      # AI agents: read INSTALL.md before first use
 
 Shell completion:
   disk-scanner completion powershell --auto-install
   disk-scanner completion bash > ~/.bash_completion.d/disk-scanner
+
+Agent setup (AI agents: full contract in INSTALL.md):
+  disk-scanner setup                    install the embedded SKILL.md into
+                                        the detected harness (~/.claude or
+                                        CLAUDE_CONFIG_DIR); --skill-dir DIR
+                                        targets any other skills root,
+                                        --agent none skips the skill
+  disk-scanner setup --check --json     machine-readable install checklist
+                                        (binary / envelope / skill)
+  disk-scanner setup --print-bin-dir    user dir release installers use
 
 Exit codes:
   0 success          1 batch mode: some roots failed
@@ -128,9 +154,10 @@ Exit codes:
 // Flags may be interspersed with positional ROOTs.
 func Parse(args []string) (actionKind, *Options, error) {
 	opts := &Options{
-		MinSize: int64(1) << 30, // legacy default: 1GB
-		Workers: 0,              // 0 => resolve "auto"
-		Top:     100,
+		MinSize:    int64(1) << 30, // legacy default: 1GB
+		Workers:    0,              // 0 => resolve "auto"
+		Top:        100,
+		SetupAgent: "auto",
 	}
 	var positional []string
 
@@ -182,13 +209,16 @@ func Parse(args []string) (actionKind, *Options, error) {
 			continue
 		}
 		// Subcommand detection must precede generic flag parsing:
-		// __complete has its own tiny grammar (--line/--word).
+		// __complete has its own tiny grammar (--line/--word), and so
+		// does setup (--agent/--check/...).
 		if len(positional) == 0 {
 			switch a {
 			case "completion":
 				return parseCompletion(opts, args[i+1:])
 			case "__complete":
 				return parseComplete(opts, args[i+1:])
+			case "setup":
+				return parseSetup(opts, args[i+1:])
 			}
 		}
 		positional = append(positional, a)
@@ -201,10 +231,55 @@ func Parse(args []string) (actionKind, *Options, error) {
 			return parseCompletion(opts, positional[1:])
 		case "__complete":
 			return parseComplete(opts, positional[1:])
+		case "setup":
+			return parseSetup(opts, positional[1:])
 		}
 		opts.Roots = append(opts.Roots, positional...)
 	}
 	return actionScan, opts, nil
+}
+
+// parseSetup implements `disk-scanner setup [...]` — the agent-facing
+// installer/verifier for the embedded skill pack (docs/ROADMAP.md P1).
+// Its flags are subcommand-local: they deliberately do NOT join flagDefs
+// so they never leak into scan parsing or the scan completion table.
+func parseSetup(o *Options, rest []string) (actionKind, *Options, error) {
+	for i := 0; i < len(rest); i++ {
+		switch rest[i] {
+		case "--agent":
+			if i+1 >= len(rest) {
+				return actionSetup, o, errors.New(`--agent requires a value (auto|claude|none)`)
+			}
+			i++
+			o.SetupAgent = strings.ToLower(rest[i])
+		case "--skill-dir":
+			if i+1 >= len(rest) {
+				return actionSetup, o, errors.New("--skill-dir requires a directory")
+			}
+			i++
+			o.SetupSkillDir = rest[i]
+		case "--check":
+			o.SetupCheck = true
+		case "--json":
+			o.SetupJSON = true
+		case "--print-bin-dir":
+			o.SetupPrintBinDir = true
+		default:
+			if strings.HasPrefix(rest[i], "-") {
+				return actionSetup, o, fmt.Errorf("unknown option %q for setup", rest[i])
+			}
+			return actionSetup, o, fmt.Errorf("unexpected argument %q for setup", rest[i])
+		}
+	}
+	switch o.SetupAgent {
+	case "auto", "claude", "none":
+	default:
+		return actionSetup, o, fmt.Errorf("invalid --agent %q: want auto, claude or none", o.SetupAgent)
+	}
+	if o.SetupJSON && !o.SetupCheck {
+		return actionSetup, o, errors.New("--json is only valid together with --check")
+	}
+	return actionSetup, o, nil
 }
 
 func setSwitch(o *Options, name string) error {
@@ -247,10 +322,18 @@ func setValue(o *Options, name, value string) error {
 			return fmt.Errorf("invalid --top %q: want an integer", value)
 		}
 		o.Top = n
+	case "timeout":
+		d, err := time.ParseDuration(value)
+		if err != nil || d <= 0 {
+			return fmt.Errorf("invalid --timeout %q: want a positive duration like 90s or 10m", value)
+		}
+		o.Timeout = d
 	case "csv":
 		o.CSV = value
 	case "json":
 		o.JSON = value
+	case "report":
+		o.Report = value
 	case "access-log":
 		o.AccessLog = value
 	case "out-dir":

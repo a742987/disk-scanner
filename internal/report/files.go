@@ -5,6 +5,7 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 
 	"github.com/a742987/disk-scanner/internal/scanner"
@@ -36,15 +37,15 @@ func toRows(results []scanner.Result) []jsonRow {
 	return rows
 }
 
-// CSVFile writes the legacy schema: header bytes,human_size,files,
+// csvData renders the legacy CSV bytes: header bytes,human_size,files,
 // inaccessible_entries,path; UTF-8 with BOM; CRLF endings.
-func CSVFile(path string, results []scanner.Result) error {
+func csvData(results []scanner.Result) ([]byte, error) {
 	var buf bytes.Buffer
 	buf.Write(utf8BOM)
 	w := csv.NewWriter(&buf)
 	w.UseCRLF = true // python csv.writer parity
 	if err := w.Write([]string{"bytes", "human_size", "files", "inaccessible_entries", "path"}); err != nil {
-		return err
+		return nil, err
 	}
 	for _, r := range toRows(results) {
 		rec := []string{
@@ -55,19 +56,38 @@ func CSVFile(path string, results []scanner.Result) error {
 			r.Path,
 		}
 		if err := w.Write(rec); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	w.Flush()
 	if err := w.Error(); err != nil {
-		return err
+		return nil, err
 	}
-	return os.WriteFile(path, buf.Bytes(), 0o644)
+	return buf.Bytes(), nil
 }
 
-// JSONFile writes the legacy array of objects: UTF-8, indent 2, unicode
-// preserved, no HTML escaping, no trailing newline.
-func JSONFile(path string, results []scanner.Result) error {
+// CSVFile writes csvData to path.
+func CSVFile(path string, results []scanner.Result) error {
+	data, err := csvData(results)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, data, 0o644)
+}
+
+// CSVWriter writes csvData to a stream ("--csv -").
+func CSVWriter(w io.Writer, results []scanner.Result) error {
+	data, err := csvData(results)
+	if err != nil {
+		return err
+	}
+	_, err = w.Write(data)
+	return err
+}
+
+// jsonData renders the legacy JSON bytes: UTF-8, indent 2, unicode
+// preserved, no HTML escaping, no trailing newline (json.dump parity).
+func jsonData(results []scanner.Result) ([]byte, error) {
 	rows := toRows(results)
 	if rows == nil {
 		rows = []jsonRow{}
@@ -77,10 +97,33 @@ func JSONFile(path string, results []scanner.Result) error {
 	enc.SetEscapeHTML(false)
 	enc.SetIndent("", "  ")
 	if err := enc.Encode(rows); err != nil {
+		return nil, err
+	}
+	return bytes.TrimRight(buf.Bytes(), "\n"), nil
+}
+
+// JSONFile writes jsonData to path.
+func JSONFile(path string, results []scanner.Result) error {
+	data, err := jsonData(results)
+	if err != nil {
 		return err
 	}
-	out := bytes.TrimRight(buf.Bytes(), "\n")
-	return os.WriteFile(path, out, 0o644)
+	return os.WriteFile(path, data, 0o644)
+}
+
+// JSONWriter writes the legacy JSON to a stream ("--json -"). Unlike the
+// file form it ends with a newline: POSIX pipe/line-tool sanity, the frozen
+// file schema is untouched.
+func JSONWriter(w io.Writer, results []scanner.Result) error {
+	data, err := jsonData(results)
+	if err != nil {
+		return err
+	}
+	if _, err := w.Write(data); err != nil {
+		return err
+	}
+	_, err = w.Write([]byte("\n"))
+	return err
 }
 
 // AccessLogFile writes tab-separated path/error lines, plain UTF-8.
@@ -90,6 +133,16 @@ func AccessLogFile(path string, errs []scanner.AccessError) error {
 		fmt.Fprintf(&buf, "%s\t%s\n", e.Path, e.Err)
 	}
 	return os.WriteFile(path, buf.Bytes(), 0o644)
+}
+
+// AccessLogWriter writes the same lines to a stream ("--access-log -").
+func AccessLogWriter(w io.Writer, errs []scanner.AccessError) error {
+	for _, e := range errs {
+		if _, err := fmt.Fprintf(w, "%s\t%s\n", e.Path, e.Err); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // SummaryRow is one batch-mode line; the column set matches the legacy

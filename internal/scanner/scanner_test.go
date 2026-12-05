@@ -179,8 +179,18 @@ func TestCancel(t *testing.T) {
 	root := buildTree(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := Run(ctx, root, Options{Workers: 3}); err == nil {
+	o, err := Run(ctx, root, Options{Workers: 3})
+	if err == nil {
 		t.Fatal("cancelled context must surface as error")
+	}
+	// Run contract: on cancellation the outcome is non-nil and PARTIAL.
+	if o == nil {
+		t.Fatal("cancelled run must still return a partial outcome")
+	}
+	for _, r := range o.Results {
+		if r.Path == o.Root {
+			t.Error("partial results must contain only finalized folders; a pre-cancelled root is never one")
+		}
 	}
 }
 

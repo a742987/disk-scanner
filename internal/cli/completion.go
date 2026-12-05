@@ -194,17 +194,36 @@ func provideCompletions(line string, w io.Writer) {
 		return
 	}
 
+	// Inside the setup subcommand: its own tiny flag set.
+	if len(tokens) > 0 && tokens[0] == "setup" {
+		if strings.HasPrefix(last, "-") {
+			want := strings.ToLower(strings.TrimLeft(last, "-"))
+			for _, f := range setupFlagDefs {
+				if strings.HasPrefix(f.name, want) {
+					fmt.Fprintf(w, "--%s\t%s\n", f.name, f.usage)
+				}
+			}
+			return
+		}
+		if len(tokens) >= 2 && tokens[len(tokens)-1] == "--agent" {
+			emit(w, []string{"auto", "claude", "none"}, "agent harness", last)
+		}
+		return
+	}
+
 	// Completing a flag's value?
 	if len(tokens) > 0 {
 		prev := tokens[len(tokens)-1]
 		if def, ok := lookupFlag(strings.TrimLeft(prev, "-")); ok && def.value && !strings.Contains(prev, "=") {
 			switch def.name {
-			case "csv", "json", "access-log":
+			case "csv", "json", "access-log", "report":
 				emitPaths(w, last, false)
 			case "out-dir":
 				emitPaths(w, last, true)
 			case "workers":
 				emit(w, []string{"auto", "4", "8", "16", "32"}, "worker threads", last)
+			case "timeout":
+				emit(w, []string{"30s", "60s", "5m", "30m", "1h"}, "duration", last)
 			}
 			return
 		}
@@ -224,8 +243,15 @@ func provideCompletions(line string, w io.Writer) {
 				fmt.Fprintf(w, "--%s\t%s\n", f.name, f.usage)
 			}
 		}
-		if len(tokens) == 0 && strings.HasPrefix("completion", want) {
-			fmt.Fprint(w, "completion\tgenerate shell completion script\n")
+		if len(tokens) == 0 {
+			for _, sc := range []struct{ name, desc string }{
+				{"completion", "generate shell completion script"},
+				{"setup", "install/verify the embedded agent skill pack"},
+			} {
+				if strings.HasPrefix(sc.name, want) {
+					fmt.Fprintf(w, "%s\t%s\n", sc.name, sc.desc)
+				}
+			}
 		}
 		return
 	}
