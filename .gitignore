@@ -19,3 +19,8 @@ __pycache__/
 .claude/
 Thumbs.db
 .DS_Store
+
+# Internal working docs — kept on the dev machine, not in the public repo
+/AGENTS.md
+/CLAUDE.md
+/docs/PRD.md
