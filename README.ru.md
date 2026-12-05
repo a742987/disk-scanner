@@ -4,6 +4,8 @@
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Español](README.es.md) · [Русский](README.ru.md) · [Português](README.pt-BR.md)
 
+> **Если вы ИИ, полностью прочитайте [INSTALL.md](INSTALL.md) перед первым запуском.** Это контракт для машин: однострочный вызов, конверт JSON v2, коды выхода и элевация без интерактива.
+
 [![CI](https://github.com/a742987/disk-scanner/actions/workflows/ci.yml/badge.svg)](https://github.com/a742987/disk-scanner/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/a742987/disk-scanner)](https://github.com/a742987/disk-scanner/releases/latest)
 [![Go Version](https://img.shields.io/github/go-mod/go-version/a742987/disk-scanner)](go.mod)
@@ -58,6 +60,16 @@ Threshold: 1.00 GB | Workers: 32
 go install github.com/a742987/disk-scanner/cmd/disk-scanner@latest
 ```
 
+**ИИ-агенты — установка одной командой** (контрольная сумма проверяется, без
+прав администратора, без интерактива): скачайте и запустите
+[`install.sh`](https://github.com/a742987/disk-scanner/releases/latest/download/install.sh)
+(POSIX) или
+[`install.ps1`](https://github.com/a742987/disk-scanner/releases/latest/download/install.ps1)
+(Windows). Скрипт установит бинарник **и** пакет навыков агента и завершится
+машинно-читаемой самопроверкой `disk-scanner setup --check --json` →
+`all_ok: true`. Уже установленный бинарник (пере)устанавливает встроенный
+SKILL.md простым `disk-scanner setup`. Полный контракт: [INSTALL.md](INSTALL.md).
+
 ## Использование
 
 ```
@@ -69,7 +81,9 @@ disk-scanner [ROOT...] [OPTIONS]
 | `--min-size SIZE` | сообщать о папках не меньше этого размера (`500MB`, `2GB`, `1.5TB`) | `1GB` |
 | `--workers N\|auto` | сканирующие горутины на корень | `auto` = min(32, cores×4) |
 | `--top N` | строк в таблице консоли (`0` = не показывать) | `100` |
-| `--csv / --json / --access-log PATH` | записать отчёты (один корень) | выкл. |
+| `--csv / --json / --access-log PATH` | записать отчёты (один корень; `-` = stdout, таблица пропущена) | выкл. |
+| `--report PATH\|-` | конверт JSON v2 для машин — **ИИ: читайте INSTALL.md** | выкл. |
+| `--timeout DUR` | остановить сканирование после `90s`/`10m`; частичные результаты сохраняются | выкл. |
 | `--out-dir DIR\|auto` | пакетная папка с отчётами по каждому корню + сводка | выкл. |
 | `--all-drives` | сканировать все локальные фиксированные диски | выкл. |
 | `--include-root` | включать в отчёт сам сканируемый корень | выкл. |
@@ -86,6 +100,7 @@ scan_results_20261202_002657/
 ├── large_folders_c_access_errors.txt    # entries even admins cannot read
 ├── large_folders_c_run.log              # the console report for this root
 ├── large_folders_d.csv ...
+├── scan_report.json                    # конверты JSON v2, по одному на корень (см. INSTALL.md)
 └── scan_summary.csv                     # Drive,ExitCode,Seconds,Csv,AccessLog,RunLog
 ```
 
@@ -143,9 +158,8 @@ go test -race ./...
 gofmt -l . && go vet ./... && staticcheck ./...
 ```
 
-См. [CONTRIBUTING.md](CONTRIBUTING.md). История дизайна — в
-[docs/PRD.md](docs/PRD.md); скрипты до переписывания сохранены под тегом
-`legacy-2026-08`.
+См. [CONTRIBUTING.md](CONTRIBUTING.md); скрипты до переписывания сохранены
+под тегом `legacy-2026-08`.
 
 ## Конфиденциальность и безопасность
 

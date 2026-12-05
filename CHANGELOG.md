@@ -4,6 +4,57 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project uses
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+Agent-facing layer added (machine contract + one-shot self-install); every
+legacy schema stays byte-frozen.
+
+### Added
+
+- `--report PATH|-`: v2 machine-readable JSON envelope (invocation
+  metadata, `complete`/`status`, stats, legacy-schema rows, capped access
+  errors). Batch mode writes the same envelopes as `scan_report.json`.
+- `-` (stdout) support for `--csv/--json/--access-log`; a streaming sink
+  suppresses the console table so pipes receive payload only, and at most
+  one sink may be `-`.
+- `--timeout 90s|10m` plus SIGINT/SIGTERM handling: a cancelled scan still
+  emits finalized partial results marked `complete: false` (exit 1).
+- Headless elevation guard: `--elevate` fails fast with guidance (exit 3)
+  when no UAC prompt can reach a human — no console session, or
+  `DISK_SCANNER_NONINTERACTIVE=1` — instead of stranding an invisible
+  elevated child.
+- `INSTALL.md` (machine contract for AI agents) and
+  `skills/disk-scanner/SKILL.md` (Claude Code skill); all ten READMEs now
+  lead with an "AI agents: read INSTALL.md" callout.
+- `disk-scanner setup`: installs the binary-embedded SKILL.md
+  (`//go:embed`, root package `diskscanner`) into a detected
+  Claude-Code-style harness (`CLAUDE_CONFIG_DIR`, else `~/.claude`) or an
+  explicit `--skill-dir DIR`; `--agent none` skips. Idempotent,
+  non-interactive, writes only user directories, never elevates.
+  `setup --check --json` is the whole INSTALL.md completion checklist as
+  one machine-verifiable self-test (binary / v2-envelope micro-scan
+  round-trip / skill byte-match; exit 0 ⇔ `all_ok: true`);
+  `setup --print-bin-dir` prints the conventional user bin directory.
+- Agent-addressable release assets: version-free `disk-scanner-latest_<os>_<arch>`
+  aliases, `agent-manifest.json` (version, asset URLs and sha256s, skill
+  digest), `SKILL.md`, and the checksum-verifying one-shot installers
+  `install.sh` / `install.ps1`; `checksums_sha256.txt` now covers them all.
+- CI parses the installer scripts alongside the completion scripts
+  (`bash -n` on ubuntu; pwsh `ScriptBlock::Create` on windows).
+
+### Removed
+
+- `AGENTS.md` and `docs/PRD.md` are untracked (and `CLAUDE.md` never was):
+  working notes and the approved design doc stay private to the dev
+  machine. The frozen output schemas they documented remain pinned by
+  source comments and byte-level tests; README pointers to the PRD were
+  dropped accordingly.
+
+### Fixed
+
+- Fatal root-stat errors leaked the internal `\\?\` prefix into stderr;
+  invariant #1 now covers error text and is pinned by a CLI test.
+
 ## [1.0.0] - 2026-12-02
 
 Full rewrite of the legacy toolchain (Python scanner + PowerShell orchestrator,

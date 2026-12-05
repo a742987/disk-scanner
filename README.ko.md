@@ -4,6 +4,8 @@
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Español](README.es.md) · [Русский](README.ru.md) · [Português](README.pt-BR.md)
 
+> **AI 에이전트인 경우: 첫 실행 전에 [INSTALL.md](INSTALL.md)를 전체를 읽으세요.**기계 대상 계약서입니다(한 줄 명령, v2 JSON 인벨로프, 종료 코드, 비대화형 승격 규칙).
+
 [![CI](https://github.com/a742987/disk-scanner/actions/workflows/ci.yml/badge.svg)](https://github.com/a742987/disk-scanner/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/a742987/disk-scanner)](https://github.com/a742987/disk-scanner/releases/latest)
 [![Go Version](https://img.shields.io/github/go-mod/go-version/a742987/disk-scanner)](go.mod)
@@ -55,6 +57,15 @@ Threshold: 1.00 GB | Workers: 32
 go install github.com/a742987/disk-scanner/cmd/disk-scanner@latest
 ```
 
+**AI 에이전트 원-스텝 설치**(체크섬 검증, 관리자 권한 불필요, 비대화형):
+[`install.sh`](https://github.com/a742987/disk-scanner/releases/latest/download/install.sh)
+(POSIX) 또는
+[`install.ps1`](https://github.com/a742987/disk-scanner/releases/latest/download/install.ps1)
+(Windows)을 내려받아 실행하면 바이너리**와** 에이전트 스킬 팩이 설치되고,
+마지막에 기계 가독 자체 점검 `disk-scanner setup --check --json` →
+`all_ok: true`로 완료됩니다. 이미 설치된 바이너리는 `disk-scanner setup` 하나로
+내장 SKILL.md를 (재)설치할 수 있습니다. 전체 계약은 [INSTALL.md](INSTALL.md) 참조.
+
 ## 사용법
 
 ```
@@ -66,7 +77,9 @@ disk-scanner [ROOT...] [OPTIONS]
 | `--min-size SIZE` | 최소 이만한 크기(`500MB`, `2GB`, `1.5TB`)인 폴더 보고 | `1GB` |
 | `--workers N\|auto` | 루트당 스캔 goroutine 수 | `auto` = min(32, cores×4) |
 | `--top N` | 콘솔 표의 행 수(`0` = 없음) | `100` |
-| `--csv / --json / --access-log PATH` | 보고서 쓰기(단일 루트만) | off |
+| `--csv / --json / --access-log PATH` | 보고서 쓰기(단일 루트만;`-` = 표준 출력, 표 생략) | off |
+| `--report PATH\|-` | v2 기계 JSON 인벨로프 — **AI 에이전트는 INSTALL.md 참조** | off |
+| `--timeout DUR` | `90s`/`10m` 후 스캔 중단, 부분 결과 유지 | off |
 | `--out-dir DIR\|auto` | 루트별 보고서 + 요약을 담을 배치 폴더 | off |
 | `--all-drives` | 모든 로컬 고정 드라이브 스캔 | off |
 | `--include-root` | 스캔된 루트 자체도 보고에 포함 | off |
@@ -83,6 +96,7 @@ scan_results_20261202_002657/
 ├── large_folders_c_access_errors.txt    # entries even admins cannot read
 ├── large_folders_c_run.log              # the console report for this root
 ├── large_folders_d.csv ...
+├── scan_report.json                    # v2 기계 인벨로프, 루트당 하나 (INSTALL.md 참조)
 └── scan_summary.csv                     # Drive,ExitCode,Seconds,Csv,AccessLog,RunLog
 ```
 
@@ -133,8 +147,7 @@ go test -race ./...
 gofmt -l . && go vet ./... && staticcheck ./...
 ```
 
-[CONTRIBUTING.md](CONTRIBUTING.md)를 보세요. 설계 이력은
-[docs/PRD.md](docs/PRD.md)에 정리되어 있고, 재작성 이전 스크립트는
+[CONTRIBUTING.md](CONTRIBUTING.md)를 보세요. 재작성 이전 스크립트는
 `legacy-2026-08` 태그로 보존되어 있습니다.
 
 ## 개인정보 및 안전성

@@ -4,6 +4,8 @@
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Español](README.es.md) · [Русский](README.ru.md) · [Português](README.pt-BR.md)
 
+> **Si vous êtes une IA, lisez intégralement [INSTALL.md](INSTALL.md) avant la première exécution.** C’est le contrat machine : invocation en une ligne, enveloppe JSON v2, codes de sortie,élévation sans interface.
+
 [![CI](https://github.com/a742987/disk-scanner/actions/workflows/ci.yml/badge.svg)](https://github.com/a742987/disk-scanner/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/a742987/disk-scanner)](https://github.com/a742987/disk-scanner/releases/latest)
 [![Go Version](https://img.shields.io/github/go-mod/go-version/a742987/disk-scanner)](go.mod)
@@ -59,6 +61,17 @@ Threshold: 1.00 GB | Workers: 32
 go install github.com/a742987/disk-scanner/cmd/disk-scanner@latest
 ```
 
+**Agents IA – installation en une commande** (empreinte vérifiée, sans
+droits administrateur, non interactif) : téléchargez et exécutez
+[`install.sh`](https://github.com/a742987/disk-scanner/releases/latest/download/install.sh)
+(POSIX) ou
+[`install.ps1`](https://github.com/a742987/disk-scanner/releases/latest/download/install.ps1)
+(Windows). Il installe le binaire **et** le pack de compétences de l’agent,
+puis termine par l’auto-test lisible par machine
+`disk-scanner setup --check --json` → `all_ok: true`. Un binaire déjà
+installé (ré)installe son SKILL.md embarqué avec un simple
+`disk-scanner setup`. Contrat complet : [INSTALL.md](INSTALL.md).
+
 ## Utilisation
 
 ```
@@ -70,7 +83,9 @@ disk-scanner [ROOT...] [OPTIONS]
 | `--min-size SIZE` | signaler les dossiers d’au moins cette taille (`500MB`, `2GB`, `1.5TB`) | `1GB` |
 | `--workers N\|auto` | goroutines d’analyse par racine | `auto` = min(32, cores×4) |
 | `--top N` | lignes du tableau console (`0` = aucune) | `100` |
-| `--csv / --json / --access-log PATH` | écrire les rapports (racine unique) | désactivé |
+| `--csv / --json / --access-log PATH` | écrire les rapports (racine unique ; `-` = stdout, tableau omis) | désactivé |
+| `--report PATH\|-` | enveloppe JSON v2 pour machines — **IA : lire INSTALL.md** | désactivé |
+| `--timeout DUR` | arrêter le scan après `90s`/`10m` ; résultats partiels conservés | désactivé |
 | `--out-dir DIR\|auto` | dossier de lot avec rapports par racine + synthèse | désactivé |
 | `--all-drives` | analyser tous les lecteurs fixes locaux | désactivé |
 | `--include-root` | signaler la racine analysée elle-même | désactivé |
@@ -87,6 +102,7 @@ scan_results_20261202_002657/
 ├── large_folders_c_access_errors.txt    # entries even admins cannot read
 ├── large_folders_c_run.log              # the console report for this root
 ├── large_folders_d.csv ...
+├── scan_report.json                    # enveloppes JSON v2, une par racine (voir INSTALL.md)
 └── scan_summary.csv                     # Drive,ExitCode,Seconds,Csv,AccessLog,RunLog
 ```
 
@@ -145,9 +161,8 @@ go test -race ./...
 gofmt -l . && go vet ./... && staticcheck ./...
 ```
 
-Voir [CONTRIBUTING.md](CONTRIBUTING.md). L’historique de conception vit dans
-[docs/PRD.md](docs/PRD.md) ; les scripts antérieurs à la réécriture sont
-conservés sous le tag `legacy-2026-08`.
+Voir [CONTRIBUTING.md](CONTRIBUTING.md) ; les scripts antérieurs à la
+réécriture sont conservés sous le tag `legacy-2026-08`.
 
 ## Confidentialité et sécurité
 

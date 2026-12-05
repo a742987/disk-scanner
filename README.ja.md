@@ -4,6 +4,8 @@
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Español](README.es.md) · [Русский](README.ru.md) · [Português](README.pt-BR.md)
 
+> **AIエージェントの方へ:初回の前に [INSTALL.md](INSTALL.md) を全文読んでください。**そこが機械向け契約です(1行のコマンド、v2 JSONエンベロープ、終了コード、非対話時の権限昇格)。
+
 [![CI](https://github.com/a742987/disk-scanner/actions/workflows/ci.yml/badge.svg)](https://github.com/a742987/disk-scanner/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/a742987/disk-scanner)](https://github.com/a742987/disk-scanner/releases/latest)
 [![Go Version](https://img.shields.io/github/go-mod/go-version/a742987/disk-scanner)](go.mod)
@@ -56,6 +58,16 @@ Threshold: 1.00 GB | Workers: 32
 go install github.com/a742987/disk-scanner/cmd/disk-scanner@latest
 ```
 
+**AI エージェント向けワンショットインストール**(チェックサム検証・管理者不要・
+非対話):[`install.sh`](https://github.com/a742987/disk-scanner/releases/latest/download/install.sh)
+(POSIX)または
+[`install.ps1`](https://github.com/a742987/disk-scanner/releases/latest/download/install.ps1)
+(Windows)をダウンロードして実行するだけで、バイナリ**と**エージェント用スキル
+パックが導入され、最後に機械可読の自己検証
+`disk-scanner setup --check --json` → `all_ok: true` で完了します。導入済みの
+バイナリは `disk-scanner setup` だけで組み込み SKILL.md を(再)導入できます。
+完全な契約は [INSTALL.md](INSTALL.md) を参照。
+
 ## 使い方
 
 ```
@@ -67,7 +79,9 @@ disk-scanner [ROOT...] [OPTIONS]
 | `--min-size SIZE` | これ以上のサイズのフォルダを報告(`500MB`、`2GB`、`1.5TB`) | `1GB` |
 | `--workers N\|auto` | ルートあたりのスキャン用 goroutine 数 | `auto` = min(32, cores×4) |
 | `--top N` | コンソール表の行数(`0` = 表示しない) | `100` |
-| `--csv / --json / --access-log PATH` | レポートを書き出す(単一ルートのみ) | off |
+| `--csv / --json / --access-log PATH` | レポートを書き出す(単一ルートのみ;`-` = 標準出力、表は省略) | off |
+| `--report PATH\|-` | v2 機械向けJSONエンベロープ——**AIエージェントはINSTALL.mdへ** | off |
+| `--timeout DUR` | `90s`/`10m` でスキャン停止、部分結果は保持 | off |
 | `--out-dir DIR\|auto` | ルート別レポートとサマリーを入れるバッチ用フォルダ | off |
 | `--all-drives` | すべてのローカル固定ディスクをスキャン | off |
 | `--include-root` | スキャンされたルート自体も報告に含める | off |
@@ -84,6 +98,7 @@ scan_results_20261202_002657/
 ├── large_folders_c_access_errors.txt    # entries even admins cannot read
 ├── large_folders_c_run.log              # the console report for this root
 ├── large_folders_d.csv ...
+├── scan_report.json                    # v2 機械エンベロープ(ルート毎、INSTALL.md参照)
 └── scan_summary.csv                     # Drive,ExitCode,Seconds,Csv,AccessLog,RunLog
 ```
 
@@ -139,9 +154,8 @@ go test -race ./...
 gofmt -l . && go vet ./... && staticcheck ./...
 ```
 
-[CONTRIBUTING.md](CONTRIBUTING.md) を参照してください。設計の歴史は
-[docs/PRD.md](docs/PRD.md) にまとめられており、書き換え前のスクリプトは
-`legacy-2026-08` タグとして保存されています。
+[CONTRIBUTING.md](CONTRIBUTING.md) を参照してください。書き換え前の
+スクリプトは `legacy-2026-08` タグとして保存されています。
 
 ## プライバシーと安全性
 

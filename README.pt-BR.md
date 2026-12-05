@@ -4,6 +4,8 @@
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Español](README.es.md) · [Русский](README.ru.md) · [Português](README.pt-BR.md)
 
+> **Se você é uma IA, leia o [INSTALL.md](INSTALL.md) por completo antes do primeiro uso.** É o contrato para máquinas: invocação em uma linha, envelope JSON v2, códigos de saída e elevação sem interface.
+
 [![CI](https://github.com/a742987/disk-scanner/actions/workflows/ci.yml/badge.svg)](https://github.com/a742987/disk-scanner/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/a742987/disk-scanner)](https://github.com/a742987/disk-scanner/releases/latest)
 [![Go Version](https://img.shields.io/github/go-mod/go-version/a742987/disk-scanner)](go.mod)
@@ -58,6 +60,17 @@ Os checksums estão em `checksums_sha256.txt`.
 go install github.com/a742987/disk-scanner/cmd/disk-scanner@latest
 ```
 
+**Agentes de IA — instalação em um comando** (checksum verificado, sem
+administrador, sem interação): baixe e execute
+[`install.sh`](https://github.com/a742987/disk-scanner/releases/latest/download/install.sh)
+(POSIX) ou
+[`install.ps1`](https://github.com/a742987/disk-scanner/releases/latest/download/install.ps1)
+(Windows). Ele instala o binário **e** o pacote de habilidades do agente,
+terminando com o autoteste legível por máquina
+`disk-scanner setup --check --json` → `all_ok: true`. Um binário já
+instalado (re)instala seu SKILL.md embutido com um simples
+`disk-scanner setup`. Contrato completo: [INSTALL.md](INSTALL.md).
+
 ## Uso
 
 ```
@@ -69,7 +82,9 @@ disk-scanner [ROOT...] [OPTIONS]
 | `--min-size SIZE` | relata pastas com pelo menos este tamanho (`500MB`, `2GB`, `1.5TB`) | `1GB` |
 | `--workers N\|auto` | goroutines de escaneamento por raiz | `auto` = min(32, cores×4) |
 | `--top N` | linhas da tabela no console (`0` = nenhuma) | `100` |
-| `--csv / --json / --access-log PATH` | grava relatórios (raiz única) | desativado |
+| `--csv / --json / --access-log PATH` | grava relatórios (raiz única; `-` = stdout, tabela suprimida) | desativado |
+| `--report PATH\|-` | envelope JSON v2 para máquinas — **IA: leia INSTALL.md** | desativado |
+| `--timeout DUR` | interrompe a varredura após `90s`/`10m`; resultados parciais mantidos | desativado |
 | `--out-dir DIR\|auto` | pasta de lote com relatórios por raiz + resumo | desativado |
 | `--all-drives` | escanear todas as unidades fixas locais | desativado |
 | `--include-root` | relatar a própria raiz escaneada | desativado |
@@ -86,6 +101,7 @@ scan_results_20261202_002657/
 ├── large_folders_c_access_errors.txt    # entries even admins cannot read
 ├── large_folders_c_run.log              # the console report for this root
 ├── large_folders_d.csv ...
+├── scan_report.json                    # envelopes JSON v2, um por raiz (veja INSTALL.md)
 └── scan_summary.csv                     # Drive,ExitCode,Seconds,Csv,AccessLog,RunLog
 ```
 
@@ -143,9 +159,8 @@ go test -race ./...
 gofmt -l . && go vet ./... && staticcheck ./...
 ```
 
-Consulte [CONTRIBUTING.md](CONTRIBUTING.md). O histórico de design está em
-[docs/PRD.md](docs/PRD.md); os scripts anteriores à reescrita foram
-preservados como a tag `legacy-2026-08`.
+Consulte [CONTRIBUTING.md](CONTRIBUTING.md); os scripts anteriores à
+reescrita foram preservados como a tag `legacy-2026-08`.
 
 ## Privacidade e segurança
 

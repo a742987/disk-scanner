@@ -4,6 +4,8 @@
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Español](README.es.md) · [Русский](README.ru.md) · [Português](README.pt-BR.md)
 
+> **Bist du ein KI-Agent, lies vor dem ersten Lauf vollständig [INSTALL.md](INSTALL.md).** Das ist der Maschinenvertrag: Einzeiler-Aufruf, v2-JSON-Umschlag, Exit-Codes, headlose-Elevation.
+
 [![CI](https://github.com/a742987/disk-scanner/actions/workflows/ci.yml/badge.svg)](https://github.com/a742987/disk-scanner/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/a742987/disk-scanner)](https://github.com/a742987/disk-scanner/releases/latest)
 [![Go Version](https://img.shields.io/github/go-mod/go-version/a742987/disk-scanner)](go.mod)
@@ -58,6 +60,17 @@ herunter (`disk-scanner_vX.Y.Z_windows_amd64.exe` — umbenennen in
 go install github.com/a742987/disk-scanner/cmd/disk-scanner@latest
 ```
 
+**KI-Agenten – Installation mit einem Befehl** (prüfsummenverifiziert, ohne
+Administratorrechte, nicht interaktiv): Lade
+[`install.sh`](https://github.com/a742987/disk-scanner/releases/latest/download/install.sh)
+(POSIX) bzw.
+[`install.ps1`](https://github.com/a742987/disk-scanner/releases/latest/download/install.ps1)
+(Windows) herunter und führe es aus. Es installiert das Binary **und** das
+Agent-Skill-Pack und schließt mit dem maschinenlesbaren Selbsttest
+`disk-scanner setup --check --json` → `all_ok: true` ab. Ein bereits
+installiertes Binary (re)installiert sein eingebettetes SKILL.md mit bloßem
+`disk-scanner setup`. Vollständiger Vertrag: [INSTALL.md](INSTALL.md).
+
 ## Verwendung
 
 ```
@@ -69,7 +82,9 @@ disk-scanner [ROOT...] [OPTIONS]
 | `--min-size SIZE` | melde Ordner ab dieser Größe (`500MB`, `2GB`, `1.5TB`) | `1GB` |
 | `--workers N\|auto` | Scanner-Goroutines pro Wurzelverzeichnis | `auto` = min(32, cores×4) |
 | `--top N` | Zeilen in der Konsolentabelle (`0` = keine) | `100` |
-| `--csv / --json / --access-log PATH` | Berichte schreiben (einzelnes Wurzelverzeichnis) | aus |
+| `--csv / --json / --access-log PATH` | Berichte schreiben (einzelnes Wurzelverzeichnis; `-` = stdout, Tabelle entfällt) | aus |
+| `--report PATH\|-` | v2-Maschinen-JSON-Umschlag — **KI-Agenten: INSTALL.md lesen** | aus |
+| `--timeout DUR` | Scan nach `90s`/`10m` stoppen; Teilergebnisse bleiben | aus |
 | `--out-dir DIR\|auto` | Batch-Ordner mit Berichten pro Wurzel + Zusammenfassung | aus |
 | `--all-drives` | jedes lokale feste Laufwerk durchsuchen | aus |
 | `--include-root` | das durchsuchte Wurzelverzeichnis selbst melden | aus |
@@ -86,6 +101,7 @@ scan_results_20261202_002657/
 ├── large_folders_c_access_errors.txt    # entries even admins cannot read
 ├── large_folders_c_run.log              # the console report for this root
 ├── large_folders_d.csv ...
+├── scan_report.json                    # v2-Maschinen-Umschläge, einer pro Wurzel (siehe INSTALL.md)
 └── scan_summary.csv                     # Drive,ExitCode,Seconds,Csv,AccessLog,RunLog
 ```
 
@@ -144,9 +160,8 @@ go test -race ./...
 gofmt -l . && go vet ./... && staticcheck ./...
 ```
 
-Siehe [CONTRIBUTING.md](CONTRIBUTING.md). Die Designhistorie steht in
-[docs/PRD.md](docs/PRD.md); die Skripte vor dem Rewrite sind als Tag
-`legacy-2026-08` bewahrt.
+Siehe [CONTRIBUTING.md](CONTRIBUTING.md); die Skripte vor dem Rewrite sind
+als Tag `legacy-2026-08` bewahrt.
 
 ## Datenschutz & Sicherheit
 

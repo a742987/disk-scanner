@@ -4,6 +4,8 @@
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Español](README.es.md) · [Русский](README.ru.md) · [Português](README.pt-BR.md)
 
+> **如果你是AI,那么请完整阅读 [INSTALL.md](INSTALL.md)。**那是面向机器的契约:一行调用命令、v2 JSON 信封 schema、退出码语义与无人值守提权规则。
+
 [![CI](https://github.com/a742987/disk-scanner/actions/workflows/ci.yml/badge.svg)](https://github.com/a742987/disk-scanner/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/a742987/disk-scanner)](https://github.com/a742987/disk-scanner/releases/latest)
 [![Go Version](https://img.shields.io/github/go-mod/go-version/a742987/disk-scanner)](go.mod)
@@ -53,6 +55,15 @@ Threshold: 1.00 GB | Workers: 32
 go install github.com/a742987/disk-scanner/cmd/disk-scanner@latest
 ```
 
+**AI 代理——一键安装**(校验和验证、免管理员、零交互):下载并运行
+[`install.sh`](https://github.com/a742987/disk-scanner/releases/latest/download/install.sh)
+(POSIX)或
+[`install.ps1`](https://github.com/a742987/disk-scanner/releases/latest/download/install.ps1)
+(Windows)。脚本会安装二进制**与**代理技能包,并以机器可读的自检
+`disk-scanner setup --check --json` → `all_ok: true` 收尾。已安装的二进制只需
+`disk-scanner setup` 即可(重新)安装其内嵌的 SKILL.md。完整契约见
+[INSTALL.md](INSTALL.md)。
+
 ## 用法
 
 ```
@@ -64,7 +75,9 @@ disk-scanner [ROOT...] [OPTIONS]
 | `--min-size SIZE` | 报告至少这么大(`500MB`、`2GB`、`1.5TB`)的文件夹 | `1GB` |
 | `--workers N\|auto` | 每个根目录的扫描 goroutine 数 | `auto` = min(32, cores×4) |
 | `--top N` | 控制台表格的行数(`0` = 不显示) | `100` |
-| `--csv / --json / --access-log PATH` | 写出报告(仅限单个根目录) | 关闭 |
+| `--csv / --json / --access-log PATH` | 写出报告(仅限单个根目录;`-` = 标准输出,此时省略表格) | 关闭 |
+| `--report PATH\|-` | v2 机器 JSON 信封——**AI 代理请读 INSTALL.md** | 关闭 |
+| `--timeout DUR` | `90s`/`10m` 后停止扫描;保留部分结果 | 关闭 |
 | `--out-dir DIR\|auto` | 存放各根目录报告与汇总的批量输出文件夹 | 关闭 |
 | `--all-drives` | 扫描所有本地固定磁盘 | 关闭 |
 | `--include-root` | 把被扫描的根目录本身也计入报告 | 关闭 |
@@ -81,6 +94,7 @@ scan_results_20261202_002657/
 ├── large_folders_c_access_errors.txt    # entries even admins cannot read
 ├── large_folders_c_run.log              # the console report for this root
 ├── large_folders_d.csv ...
+├── scan_report.json                    # v2 机器信封,每根一份(见 INSTALL.md)
 └── scan_summary.csv                     # Drive,ExitCode,Seconds,Csv,AccessLog,RunLog
 ```
 
@@ -129,9 +143,8 @@ go test -race ./...
 gofmt -l . && go vet ./... && staticcheck ./...
 ```
 
-另见 [CONTRIBUTING.md](CONTRIBUTING.md)。设计沿革记录在
-[docs/PRD.md](docs/PRD.md);重写之前的脚本以 `legacy-2026-08` 标签的形式
-保留。
+另见 [CONTRIBUTING.md](CONTRIBUTING.md);重写之前的脚本以
+`legacy-2026-08` 标签的形式保留。
 
 ## 隐私与安全
 
