@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-06
+
 Agent-facing layer added (machine contract + one-shot self-install); every
 legacy schema stays byte-frozen.
 
