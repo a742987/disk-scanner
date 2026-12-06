@@ -10,6 +10,11 @@
 *.bat text eol=crlf
 *.ps1 text eol=crlf
 
+# The skill pack is go:embed-ed into the binary and published verbatim as
+# a release asset: its bytes must be identical on every platform/runner,
+# so no checkout may convert them to CRLF (skilldata_test pins the head).
+skills/** text eol=lf
+
 *.md text
 *.yml text eol=lf
 *.yaml text eol=lf

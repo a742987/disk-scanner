@@ -5,9 +5,26 @@ package win
 import (
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 
 	"golang.org/x/sys/windows"
 )
+
+// parentDir is the working directory for the elevated child: the exe's own
+// directory. It lives on the Windows side because only Elevate uses it —
+// keeping it in shared quote.go would leave it unused on non-Windows
+// builds (staticcheck U1000).
+func parentDir(p string) string {
+	if d := filepath.Dir(p); d != "" {
+		return d
+	}
+	wd, err := os.Getwd()
+	if err != nil {
+		return "."
+	}
+	return wd
+}
 
 // IsAdmin reports whether the current process runs elevated (the legacy
 // shell32!IsUserAnAdmin check, expressed via the token elevation flag).

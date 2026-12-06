@@ -1,22 +1,8 @@
 package win
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 )
-
-// parentDir avoids importing filepath on non-Windows stubs inconsistently.
-func parentDir(p string) string {
-	if d := filepath.Dir(p); d != "" {
-		return d
-	}
-	wd, err := os.Getwd()
-	if err != nil {
-		return "."
-	}
-	return wd
-}
 
 // CommandLine renders args as a single Windows command line using the
 // MSVC argv quoting rules (the inverse of CommandLineToArgvW). Backslashes
