@@ -37,9 +37,10 @@ jobs:
       - name: completion scripts are syntactically valid
         run: |
           go build -o /tmp/disk-scanner ./cmd/disk-scanner
+          # ubuntu-latest ships bash but neither zsh nor fish
+          sudo apt-get update -qq && sudo apt-get install -y -qq fish zsh
           /tmp/disk-scanner completion bash | bash -n
           /tmp/disk-scanner completion zsh  | zsh -n
-          sudo apt-get update -qq && sudo apt-get install -y -qq fish
           /tmp/disk-scanner completion fish > /tmp/disk.fish
           fish -N /tmp/disk.fish
       - name: agent installer script parses
