@@ -77,7 +77,11 @@ jobs:
       - name: Checksums
         run: |
           cd dist
-          sha256sum disk-scanner_* SKILL.md agent-manifest.json install.sh install.ps1 scan-as-admin.bat > checksums_sha256.txt
+          # disk-scanner* on purpose: versioned assets use an underscore
+          # (disk-scanner_v...), the latest aliases a dash (disk-scanner-
+          # latest_...); a disk-scanner_* glob silently skips the aliases
+          # and breaks the installer checksum lookup.
+          sha256sum disk-scanner* SKILL.md agent-manifest.json install.sh install.ps1 scan-as-admin.bat > checksums_sha256.txt
           cat checksums_sha256.txt
 
       - name: Create GitHub Release
