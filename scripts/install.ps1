@@ -23,7 +23,13 @@ try {
         Select-Object -First 1
     if (-not $line) { throw "checksums_sha256.txt has no entry for $Asset" }
     $want = ($line -split '\s+')[0]
-    $got  = (Get-FileHash $exe -Algorithm SHA256).Hash
+    # Get-FileHash ships with Microsoft.PowerShell.Utility, but some hosts
+    # cannot load that module; certutil -hashfile exists on every Windows.
+    $got = if (Get-Command Get-FileHash -ErrorAction SilentlyContinue) {
+        (Get-FileHash $exe -Algorithm SHA256).Hash
+    } else {
+        ((certutil -hashfile $exe SHA256 | Select-Object -Index 1) -replace '\s', '')
+    }
     if ($got -ne $want) { throw "checksum mismatch for ${Asset}: want $want got $got" }
     Write-Output 'checksum verified.'
 
