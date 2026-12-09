@@ -19,8 +19,8 @@ for target in windows/amd64 windows/arm64 linux/amd64 linux/arm64 darwin/amd64 d
 done
 for f in SKILL.md install.sh install.ps1 scan-as-admin.bat; do mk "$f"; done
 
-"$ROOT/scripts/gen-manifest.sh" "$DIST" "$VERSION" "$BASE"
-"$ROOT/scripts/check-dist.sh" "$DIST"
+sh "$ROOT/scripts/gen-manifest.sh" "$DIST" "$VERSION" "$BASE"
+bash "$ROOT/scripts/check-dist.sh" "$DIST"
 
 # Key order is the machine contract: generated fields never move.
 [ "$(sed -n '1p' "$DIST/agent-manifest.json")" = "{" ]
@@ -40,7 +40,7 @@ got="$(wc -c < "$DIST/disk-scanner-latest_windows_amd64.exe" | tr -d ' ')"
 
 # An unknown extra file must be rejected by the generator.
 printf 'rogue\n' > "$DIST/rogue.bin"
-if "$ROOT/scripts/gen-manifest.sh" "$DIST" "$VERSION" "$BASE" >/dev/null 2>&1; then
+if sh "$ROOT/scripts/gen-manifest.sh" "$DIST" "$VERSION" "$BASE" >/dev/null 2>&1; then
     echo "gen-manifest accepted an unexpected dist file" >&2
     exit 1
 fi
@@ -48,24 +48,24 @@ rm "$DIST/rogue.bin"
 
 # A deleted file must be caught by the bidirectional assertion.
 rm "$DIST/SKILL.md"
-if "$ROOT/scripts/check-dist.sh" "$DIST" >/dev/null 2>&1; then
+if bash "$ROOT/scripts/check-dist.sh" "$DIST" >/dev/null 2>&1; then
     echo "check-dist accepted a missing file" >&2
     exit 1
 fi
 mk SKILL.md
-"$ROOT/scripts/gen-manifest.sh" "$DIST" "$VERSION" "$BASE" >/dev/null
+sh "$ROOT/scripts/gen-manifest.sh" "$DIST" "$VERSION" "$BASE" >/dev/null
 
 # A hidden manifest entry (file present in checksums only) must be caught.
 sed -i '/^    "SKILL.md":/d' "$DIST/agent-manifest.json"
-if "$ROOT/scripts/check-dist.sh" "$DIST" >/dev/null 2>&1; then
+if bash "$ROOT/scripts/check-dist.sh" "$DIST" >/dev/null 2>&1; then
     echo "check-dist accepted a manifest entry gap" >&2
     exit 1
 fi
-"$ROOT/scripts/gen-manifest.sh" "$DIST" "$VERSION" "$BASE" >/dev/null
+sh "$ROOT/scripts/gen-manifest.sh" "$DIST" "$VERSION" "$BASE" >/dev/null
 
 # A corrupted hash must be caught.
 sed -i '0,/^[0-9a-f]/s/^[0-9a-f]/f/' "$DIST/checksums_sha256.txt"
-if "$ROOT/scripts/check-dist.sh" "$DIST" >/dev/null 2>&1; then
+if bash "$ROOT/scripts/check-dist.sh" "$DIST" >/dev/null 2>&1; then
     echo "check-dist accepted a corrupted checksum" >&2
     exit 1
 fi
