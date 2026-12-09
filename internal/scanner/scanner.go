@@ -52,6 +52,10 @@ type Stats struct {
 	DirsScanned  int64
 	FilesSeen    int64
 	Inaccessible int64
+	// CloudPlaceholders counts skipped reparse entries that turned out to
+	// belong to a cloud sync provider (OneDrive et al.). They are still not
+	// followed; the count only feeds the cloud_root_present agent note.
+	CloudPlaceholders int64
 }
 
 // Options controls a scan. Zero values select defaults.
@@ -229,14 +233,14 @@ func (s *scan) worker(ctx context.Context) {
 // process reads one directory (outside the lock — this is the slow I/O)
 // and then merges its outcome into the shared tree (inside the lock).
 func (s *scan) process(ctx context.Context, j job) {
-	var own, files, denied int64
+	var own, files, denied, cloud int64
 	var children []string
 	var errs []AccessError
 
 	if ctx.Err() == nil {
 		entries, readErr := readDir(j.path)
 		for _, e := range entries {
-			kind, fi, kerr := pathx.Kind(e)
+			kind, fi, reparse, kerr := pathx.KindEx(e)
 			switch kind {
 			case pathx.KindDir:
 				children = append(children, pathx.Join(j.path, e.Name()))
@@ -250,6 +254,8 @@ func (s *scan) process(ctx context.Context, j job) {
 						Path: pathx.Display(pathx.Join(j.path, e.Name())),
 						Err:  describeErr(kerr),
 					})
+				} else if reparse && pathx.CloudPlaceholder(pathx.Join(j.path, e.Name())) {
+					cloud++
 				}
 			}
 		}
@@ -288,6 +294,7 @@ func (s *scan) process(ctx context.Context, j job) {
 	s.stats.DirsScanned++
 	s.stats.FilesSeen += files
 	s.stats.Inaccessible += denied
+	s.stats.CloudPlaceholders += cloud
 	s.access = append(s.access, errs...)
 
 	if nAdded > 0 {

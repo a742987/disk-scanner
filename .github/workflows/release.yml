@@ -12,12 +12,19 @@ jobs:
     runs-on: ubuntu-latest
     env:
       VERSION: ${{ github.ref_name }}
+      GO_VERSION: "1.27.4"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.27"
+          # FR-21: patch-level pin; go.mod also carries the patch line.
+          go-version: "1.27.4"
           cache: true
+      - name: Record toolchain and runner
+        run: |
+          go version
+          echo "RUNNER_IMAGE=${ImageOS:-unknown}-${ImageVersion:-unknown}" >> "$GITHUB_ENV"
+          echo "runner image: ${ImageOS:-unknown}-${ImageVersion:-unknown}"
 
       - name: Build binaries
         run: |
@@ -41,10 +48,7 @@ jobs:
               -o "dist/$name" ./cmd/disk-scanner
           done
 
-      # Agent-facing assets (docs/ROADMAP.md P1): stable `latest` aliases so
-      # INSTALL.md never hard-codes a version, the skill pack as a release
-      # asset, a machine-readable manifest, and the bootstrap installers.
-      - name: Agent assets (latest aliases, skill, manifest, installers)
+      - name: Agent assets (latest aliases, skill, installers)
         run: |
           cd dist
           cp ../skills/disk-scanner/SKILL.md SKILL.md
@@ -54,35 +58,27 @@ jobs:
             ext=""; [ "$os" = windows ] && ext=".exe"
             cp "disk-scanner_${VERSION}_${os}_${arch}${ext}" "disk-scanner-latest_${os}_${arch}${ext}"
           done
-          BASE="https://github.com/${GITHUB_REPOSITORY}/releases/latest/download"
-          {
-            printf '{\n  "schema_version": 1,\n  "tool": "disk-scanner",\n  "version": "%s",\n  "assets": {\n' "$VERSION"
-            first=1
-            for target in windows/amd64 windows/arm64 linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
-              os="${target%/*}"; arch="${target#*/}"
-              ext=""; [ "$os" = windows ] && ext=".exe"
-              name="disk-scanner-latest_${os}_${arch}${ext}"
-              [ "$first" = 1 ] && first=0 || printf ',\n'
-              printf '    "%s_%s": {"file": "%s", "url": "%s/%s", "sha256": "%s"}' \
-                "$os" "$arch" "$name" "$BASE" "$name" "$(sha256sum "$name" | cut -d' ' -f1)"
-            done
-            printf '\n  },\n'
-            printf '  "skill": {"file": "SKILL.md", "url": "%s/SKILL.md", "sha256": "%s"},\n' \
-              "$BASE" "$(sha256sum SKILL.md | cut -d' ' -f1)"
-            printf '  "installers": {"ps1": "%s/install.ps1", "sh": "%s/install.sh"}\n' "$BASE" "$BASE"
-            printf '}\n'
-          } > agent-manifest.json
-          cat agent-manifest.json
 
-      - name: Checksums
+      - name: Size and dependency gates (FR-20/21)
         run: |
-          cd dist
-          # disk-scanner* on purpose: versioned assets use an underscore
-          # (disk-scanner_v...), the latest aliases a dash (disk-scanner-
-          # latest_...); a disk-scanner_* glob silently skips the aliases
-          # and breaks the installer checksum lookup.
-          sha256sum disk-scanner* SKILL.md agent-manifest.json install.sh install.ps1 scan-as-admin.bat > checksums_sha256.txt
-          cat checksums_sha256.txt
+          bash scripts/check-deps.sh
+          bash scripts/check-size.sh
+
+      - name: Generate manifest + checksums (single source, FR-14)
+        run: |
+          mkdir -p dist
+          bash scripts/gen-manifest.sh dist "$VERSION" "https://github.com/${GITHUB_REPOSITORY}/releases/latest/download"
+          bash scripts/check-dist.sh dist
+          cat dist/agent-manifest.json
+
+      - name: Compatibility gate before publishing (FR-19)
+        run: bash compat/run.sh "$PWD/dist/disk-scanner-latest_linux_amd64"
+
+      - name: Installer fail-closed fixture before publishing (FR-11/12)
+        run: bash scripts/test-installers.sh
+
+      - name: Documentation gates
+        run: bash scripts/check-docs.sh
 
       - name: Create GitHub Release
         env:

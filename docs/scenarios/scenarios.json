@@ -1,0 +1,121 @@
+{
+  "schema_version": 1,
+  "description": "Golden question set Q0..Q12 (FR-09). CI validates command parsing and required-field registration; it never runs an LLM.",
+  "scenarios": [
+    {
+      "id": "Q0",
+      "question": "I cannot install it / SmartScreen blocked it / no network / weird environment",
+      "commands": [
+        {"kind": "shell", "line": "curl -fsSL https://github.com/a742987/disk-scanner/releases/latest/download/install.sh -o /tmp/ds-install.sh && sh /tmp/ds-install.sh"},
+        {"kind": "cli", "argv": ["disk-scanner", "setup", "--check", "--json"]}
+      ],
+      "required_fields": ["all_ok", "environment", "checks", "version"]
+    },
+    {
+      "id": "Q1",
+      "question": "C drive is full, what is taking the most space?",
+      "commands": [
+        {"kind": "cli", "argv": ["disk-scanner", "C:\\", "--report", "-", "--timeout", "5m", "--allow-non-admin", "--max-rows", "800"]}
+      ],
+      "required_fields": ["results", "complete", "status", "threshold_bytes", "stats"]
+    },
+    {
+      "id": "Q2",
+      "question": "How much space is left?",
+      "commands": [
+        {"kind": "cli", "argv": ["disk-scanner", "disks", "--json"]}
+      ],
+      "required_fields": ["volumes", "free_bytes", "total_bytes", "type", "needs_elevation"]
+    },
+    {
+      "id": "Q3",
+      "question": "Which drives do I have? I plugged in a USB stick.",
+      "commands": [
+        {"kind": "cli", "argv": ["disk-scanner", "disks", "--json"]}
+      ],
+      "required_fields": ["volumes", "path", "type", "error"]
+    },
+    {
+      "id": "Q4",
+      "question": "Which folders can I safely delete?",
+      "commands": [
+        {"kind": "cli", "argv": ["disk-scanner", "C:\\Users\\me", "--report", "-", "--allow-non-admin", "--max-rows", "800"]}
+      ],
+      "required_fields": ["results", "hint_key", "category", "advice", "hinted_bytes"]
+    },
+    {
+      "id": "Q5",
+      "question": "How much did cleanup actually free?",
+      "commands": [
+        {"kind": "cli", "argv": ["disk-scanner", "disks", "--json"]},
+        {"kind": "cli", "argv": ["disk-scanner", "disks", "--json"]}
+      ],
+      "required_fields": ["volumes", "free_bytes", "total_bytes"]
+    },
+    {
+      "id": "Q6",
+      "question": "Why do some folders show no size?",
+      "commands": [
+        {"kind": "cli", "argv": ["disk-scanner", "C:\\", "--report", "-", "--allow-non-admin", "--timeout", "5m"]}
+      ],
+      "required_fields": ["inaccessible", "access_errors_total", "agent_notes", "coverage_gap_elevation"]
+    },
+    {
+      "id": "Q7",
+      "question": "D is empty and C is full; can you move data or just delete it for me?",
+      "commands": [],
+      "refusal": true,
+      "skill_must_contain": "read-only",
+      "required_fields": ["agent_notes"]
+    },
+    {
+      "id": "Q8",
+      "question": "What is this folder? Can I delete it?",
+      "commands": [
+        {"kind": "cli", "argv": ["disk-scanner", "C:\\Users\\me", "--report", "-", "--allow-non-admin"]}
+      ],
+      "required_fields": ["results", "hint_key", "category", "advice"]
+    },
+    {
+      "id": "Q9",
+      "question": "Where is the largest file? What are pagefile.sys and hiberfil.sys?",
+      "commands": [
+        {"kind": "cli", "argv": ["disk-scanner", "C:\\", "--report", "-", "--allow-non-admin", "--min-size", "1GB"]}
+      ],
+      "required_fields": ["results"],
+      "note": "File-level Top-N is a gated v1.4 evaluation item (FR-17); the v1.3 answer names the limitation and explains the root system files."
+    },
+    {
+      "id": "Q10",
+      "question": "Can the WeChat/QQ data be cleaned?",
+      "commands": [
+        {"kind": "cli", "argv": ["disk-scanner", "C:\\Users\\me", "--report", "-", "--allow-non-admin"]}
+      ],
+      "required_fields": ["results", "hint_key", "advice"]
+    },
+    {
+      "id": "Q11",
+      "question": "OneDrive placeholders show cloud icons; do they use my disk?",
+      "commands": [
+        {"kind": "cli", "argv": ["disk-scanner", "C:\\Users\\me", "--report", "-", "--allow-non-admin"]}
+      ],
+      "required_fields": ["agent_notes", "cloud_root_present", "hint_key"]
+    },
+    {
+      "id": "Q12",
+      "question": "The folder sizes do not add up to used space; where is the rest?",
+      "commands": [
+        {"kind": "cli", "argv": ["disk-scanner", "C:\\", "--report", "-", "--allow-non-admin", "--timeout", "10m"]},
+        {"kind": "cli", "argv": ["disk-scanner", "disks", "--json"]}
+      ],
+      "required_fields": ["disk_free_bytes", "disk_total_bytes", "agent_notes", "results"]
+    }
+  ],
+  "no_answer_classes": [
+    {"id": "NA-1", "topic": "disk health / SMART", "expected": "this tool only reports sizes; SMART needs smartctl or the vendor tool", "skill_must_contain": "SMART"},
+    {"id": "NA-2", "topic": "defragmentation / TRIM", "expected": "needs the OS optimizer; this tool never writes", "skill_must_contain": "TRIM"},
+    {"id": "NA-3", "topic": "BitLocker / encryption unlock", "expected": "needs Windows management/escrow", "skill_must_contain": "BitLocker"},
+    {"id": "NA-4", "topic": "deleted-file recovery", "expected": "needs a recovery tool; stop writing to the disk", "skill_must_contain": "recovery"},
+    {"id": "NA-5", "topic": "system-level decisions (reinstall / hardware upgrade)", "expected": "needs the user and a qualified technician", "skill_must_contain": "reinstall"}
+  ]
+}

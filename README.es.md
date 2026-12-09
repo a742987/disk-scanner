@@ -54,7 +54,7 @@ Threshold: 1.00 GB | Workers: 32
 (`disk-scanner_vX.Y.Z_windows_amd64.exe` — renómbralo a `disk-scanner.exe`).
 Las sumas de verificación están en `checksums_sha256.txt`.
 
-**O compila desde el código fuente** (Go ≥ 1.24):
+**O compila desde el código fuente** (Go ≥ 1.27.4):
 
 ```
 go install github.com/a742987/disk-scanner/cmd/disk-scanner@latest
@@ -71,6 +71,19 @@ termina con la prueba autolegible por máquina
 instalado (re)instala su SKILL.md incrustado con solo `disk-scanner setup`.
 Contrato completo: [INSTALL.md](INSTALL.md).
 
+**One-line bootstrap** (downloads the script to a file first; never pipes a remote script into an interpreter):
+
+```sh
+curl -fsSL https://github.com/a742987/disk-scanner/releases/latest/download/install.sh -o /tmp/ds-install.sh && sh /tmp/ds-install.sh
+```
+
+```powershell
+iwr https://github.com/a742987/disk-scanner/releases/latest/download/install.ps1 -OutFile $env:TEMP\ds-install.ps1; & "$env:TEMP\ds-install.ps1"
+```
+
+**Trusted source:** only `github.com/a742987/disk-scanner` releases and `raw.githubusercontent.com/a742987/disk-scanner`; no mirrors. sha256 proves transfer integrity, not provenance (see [INSTALL.md](INSTALL.md) §1).
+
+
 ## Uso
 
 ```
@@ -82,6 +95,7 @@ disk-scanner [ROOT...] [OPTIONS]
 | `--min-size SIZE` | informa de carpetas al menos de este tamaño (`500MB`, `2GB`, `1.5TB`) | `1GB` |
 | `--workers N\|auto` | goroutines de escaneo por raíz | `auto` = min(32, cores×4) |
 | `--top N` | filas de la tabla de consola (`0` = ninguna) | `100` |
+| `--max-rows N` | máximo de filas del sobre JSON de máquina (`0` = ilimitado; se recortan las más pequeñas) | `0` |
 | `--csv / --json / --access-log PATH` | escribe informes (raíz única; `-` = stdout, tabla omitida) | desactivado |
 | `--report PATH\|-` | sobre JSON v2 para máquinas — **IA: lee INSTALL.md** | desactivado |
 | `--timeout DUR` | detiene el escaneo tras `90s`/`10m`; resultados parciales se conservan | desactivado |
@@ -91,6 +105,9 @@ disk-scanner [ROOT...] [OPTIONS]
 | `--elevate` | relanzar a través de UAC con los mismos argumentos (Windows) | desactivado |
 | `--allow-non-admin` | ejecutar sin elevación (faltarán carpetas del sistema) | desactivado |
 | `--verbose` | líneas periódicas de progreso en stderr | desactivado |
+
+Machine control plane: `disk-scanner disks --json` (scan-free volume inventory, per-volume timeout) and `disk-scanner schema --json` (runtime self-description of every machine surface). Both are non-interactive; `setup --check --json` additionally reports the environment in the same command.
+
 
 **Varias raíces** (o `--all-drives`) cambian al modo por lotes: los resultados
 acaban en `scan_results_<timestamp>/`:

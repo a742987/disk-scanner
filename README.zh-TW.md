@@ -49,7 +49,7 @@ Threshold: 1.00 GB | Workers: 32
 (`disk-scanner_vX.Y.Z_windows_amd64.exe` —— 重新命名為 `disk-scanner.exe`)。
 校驗和請見 `checksums_sha256.txt`。
 
-**或從原始碼建置**(Go ≥ 1.24):
+**或從原始碼建置**(Go ≥ 1.27.4):
 
 ```
 go install github.com/a742987/disk-scanner/cmd/disk-scanner@latest
@@ -64,6 +64,19 @@ go install github.com/a742987/disk-scanner/cmd/disk-scanner@latest
 `disk-scanner setup` 即可(重新)安裝其內嵌的 SKILL.md。完整契約見
 [INSTALL.md](INSTALL.md)。
 
+**One-line bootstrap** (downloads the script to a file first; never pipes a remote script into an interpreter):
+
+```sh
+curl -fsSL https://github.com/a742987/disk-scanner/releases/latest/download/install.sh -o /tmp/ds-install.sh && sh /tmp/ds-install.sh
+```
+
+```powershell
+iwr https://github.com/a742987/disk-scanner/releases/latest/download/install.ps1 -OutFile $env:TEMP\ds-install.ps1; & "$env:TEMP\ds-install.ps1"
+```
+
+**Trusted source:** only `github.com/a742987/disk-scanner` releases and `raw.githubusercontent.com/a742987/disk-scanner`; no mirrors. sha256 proves transfer integrity, not provenance (see [INSTALL.md](INSTALL.md) §1).
+
+
 ## 用法
 
 ```
@@ -75,6 +88,7 @@ disk-scanner [ROOT...] [OPTIONS]
 | `--min-size SIZE` | 回報至少這麼大(`500MB`、`2GB`、`1.5TB`)的資料夾 | `1GB` |
 | `--workers N\|auto` | 每個根目錄的掃描 goroutine 數 | `auto` = min(32, cores×4) |
 | `--top N` | 主控台表格的列數(`0` = 不顯示) | `100` |
+| `--max-rows N` | 機器 JSON 信封的最大列數（`0` = 不限；從最小的列開始截斷） | `0` |
 | `--csv / --json / --access-log PATH` | 輸出報表(僅限單一根目錄;`-` = 標準輸出,此時省略表格) | 關閉 |
 | `--report PATH\|-` | v2 機器 JSON 信封——**AI 代理請讀 INSTALL.md** | 關閉 |
 | `--timeout DUR` | `90s`/`10m` 後停止掃描;保留部分結果 | 關閉 |
@@ -84,6 +98,9 @@ disk-scanner [ROOT...] [OPTIONS]
 | `--elevate` | 透過 UAC 以相同引數重新啟動(Windows) | 關閉 |
 | `--allow-non-admin` | 不提權直接執行(將遺漏系統資料夾) | 關閉 |
 | `--verbose` | 定期輸出進度資訊到 stderr | 關閉 |
+
+Machine control plane: `disk-scanner disks --json` (scan-free volume inventory, per-volume timeout) and `disk-scanner schema --json` (runtime self-description of every machine surface). Both are non-interactive; `setup --check --json` additionally reports the environment in the same command.
+
 
 **多個根目錄**(或使用 `--all-drives`)會切換到批次模式:結果寫入
 `scan_results_<timestamp>/`:

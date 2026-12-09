@@ -1,0 +1,42 @@
+{
+  "schema_version": 2,
+  "tool": "disk-scanner",
+  "version": "1.2.0",
+  "root": "C:\\",
+  "threshold_bytes": 104857600,
+  "workers": 32,
+  "complete": false,
+  "status": "timeout",
+  "error": "context deadline exceeded",
+  "elapsed_seconds": 5.1,
+  "stats": {
+    "dirs_seen": 1200,
+    "dirs_scanned": 900,
+    "files_seen": 4801,
+    "inaccessible": 7
+  },
+  "results": [
+    {
+      "bytes": 734003200,
+      "human_size": "700.00 MB",
+      "files": 120,
+      "inaccessible_entries": 0,
+      "path": "C:\\Windows\\WinSxS"
+    },
+    {
+      "bytes": 1073741824,
+      "human_size": "1.00 GB",
+      "files": 900,
+      "inaccessible_entries": 7,
+      "path": "C:\\Users\\me"
+    }
+  ],
+  "access_errors": [
+    {
+      "path": "C:\\System Volume Information",
+      "error": "[WinError 5] Access is denied"
+    }
+  ],
+  "access_errors_total": 7,
+  "access_errors_truncated": false
+}

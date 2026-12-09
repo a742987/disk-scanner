@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 
+	"github.com/a742987/disk-scanner/internal/catalog"
 	"github.com/a742987/disk-scanner/internal/scanner"
 )
 
@@ -23,6 +24,15 @@ const (
 	StatusFailed      = "failed"      // scan did not produce an outcome
 )
 
+// AgentNote values form the closed enumeration from FR-05. Names describe a
+// state only; they are suggestions, never commands.
+const (
+	NoteResultsEmpty            = "results_empty"
+	NoteCoverageGapElevation    = "coverage_gap_elevation"
+	NoteThresholdAboveFreeSpace = "threshold_above_free_space"
+	NoteCloudRootPresent        = "cloud_root_present"
+)
+
 // maxEnvelopeAccessErrors caps the inline error list; the true count is
 // always in AccessErrorsTotal so consumers can tell truncation happened.
 const maxEnvelopeAccessErrors = 100
@@ -35,6 +45,13 @@ type EnvelopeParams struct {
 	Root           string // display path of the scanned root
 	ThresholdBytes int64
 	Workers        int
+
+	IsAdmin bool // drives coverage_gap_elevation
+	MaxRows int  // 0 = unlimited; truncates the rendered envelope rows only
+
+	DiskFreeBytes  int64
+	DiskTotalBytes int64
+	DiskSpaceKnown bool // omit both keys when the volume query failed
 }
 
 type envelopeStats struct {
@@ -42,6 +59,9 @@ type envelopeStats struct {
 	DirsScanned  int64 `json:"dirs_scanned"`
 	FilesSeen    int64 `json:"files_seen"`
 	Inaccessible int64 `json:"inaccessible"`
+	// HintedBytes is always present while the embedded catalog exists:
+	// 0 means "catalog present, zero matches" (FR-04).
+	HintedBytes int64 `json:"hinted_bytes"`
 }
 
 type accessErrorRow struct {
@@ -49,9 +69,19 @@ type accessErrorRow struct {
 	Error string `json:"error"`
 }
 
+// envelopeRow is the legacy row plus the envelope-only interpretation tail.
+// CSV/JSON file rows remain exactly the five legacy fields.
+type envelopeRow struct {
+	jsonRow
+	HintKey  string `json:"hint_key,omitempty"`
+	Category string `json:"category,omitempty"`
+	Advice   string `json:"advice,omitempty"`
+}
+
 // Envelope is one scan rendered for machines. Field order here IS the
 // emitted JSON key order (encoding/json struct order) — pinned byte-level
-// by tests, like the other frozen schemas.
+// by tests, like the other frozen schemas. v1.3 additions start after
+// access_errors_truncated, in the PRD §6.1 order.
 type Envelope struct {
 	SchemaVersion  int    `json:"schema_version"`
 	Tool           string `json:"tool"`
@@ -69,11 +99,17 @@ type Envelope struct {
 	ElapsedSeconds float64       `json:"elapsed_seconds"`
 	Stats          envelopeStats `json:"stats"`
 
-	Results []jsonRow `json:"results"` // legacy row schema, same order
+	Results []envelopeRow `json:"results"` // legacy row schema + hint tail
 
 	AccessErrors          []accessErrorRow `json:"access_errors"`
 	AccessErrorsTotal     int64            `json:"access_errors_total"`
 	AccessErrorsTruncated bool             `json:"access_errors_truncated"`
+
+	DiskFreeBytes    *int64   `json:"disk_free_bytes,omitempty"`
+	DiskTotalBytes   *int64   `json:"disk_total_bytes,omitempty"`
+	CatalogVersion   string   `json:"catalog_version,omitempty"`
+	AgentNotes       []string `json:"agent_notes,omitempty"`
+	ResultsTruncated bool     `json:"results_truncated,omitempty"`
 }
 
 // MakeEnvelope builds the v2 view of one scan. o may be nil (failed root):
@@ -89,29 +125,81 @@ func MakeEnvelope(p EnvelopeParams, status, errText string, o *scanner.Outcome) 
 		Complete:       status == StatusOK,
 		Status:         status,
 		Error:          errText,
-		Results:        []jsonRow{},
+		CatalogVersion: catalog.Version(),
+		Results:        []envelopeRow{},
 		AccessErrors:   []accessErrorRow{},
 	}
-	if o != nil {
-		env.Root = o.Root
-		env.ElapsedSeconds = math.Round(o.Elapsed.Seconds()*10) / 10
-		env.Stats = envelopeStats{
-			DirsSeen:     o.Stats.DirsSeen,
-			DirsScanned:  o.Stats.DirsScanned,
-			FilesSeen:    o.Stats.FilesSeen,
-			Inaccessible: o.Stats.Inaccessible,
-		}
-		env.Results = toRows(o.Results)
-		env.AccessErrorsTotal = int64(len(o.AccessErrors))
-		for _, ae := range o.AccessErrors {
-			if len(env.AccessErrors) >= maxEnvelopeAccessErrors {
-				env.AccessErrorsTruncated = true
-				break
-			}
-			env.AccessErrors = append(env.AccessErrors, accessErrorRow{Path: ae.Path, Error: ae.Err})
-		}
+	if p.DiskSpaceKnown {
+		free, total := p.DiskFreeBytes, p.DiskTotalBytes
+		env.DiskFreeBytes = &free
+		env.DiskTotalBytes = &total
 	}
+	if o == nil {
+		return env
+	}
+	env.Root = o.Root
+	env.ElapsedSeconds = math.Round(o.Elapsed.Seconds()*10) / 10
+	env.Stats = envelopeStats{
+		DirsSeen:     o.Stats.DirsSeen,
+		DirsScanned:  o.Stats.DirsScanned,
+		FilesSeen:    o.Stats.FilesSeen,
+		Inaccessible: o.Stats.Inaccessible,
+		HintedBytes:  catalog.HintedBytes(catalogRows(o.Results)),
+	}
+	env.Results = toEnvelopeRows(o.Results)
+	if p.MaxRows > 0 && len(env.Results) > p.MaxRows {
+		env.Results = env.Results[:p.MaxRows]
+		env.ResultsTruncated = true
+	}
+	env.AccessErrorsTotal = int64(len(o.AccessErrors))
+	for _, ae := range o.AccessErrors {
+		if len(env.AccessErrors) >= maxEnvelopeAccessErrors {
+			env.AccessErrorsTruncated = true
+			break
+		}
+		env.AccessErrors = append(env.AccessErrors, accessErrorRow{Path: ae.Path, Error: ae.Err})
+	}
+	env.AgentNotes = agentNotes(p, status, o)
 	return env
+}
+
+func catalogRows(results []scanner.Result) []catalog.Row {
+	rows := make([]catalog.Row, len(results))
+	for i, r := range results {
+		rows[i] = catalog.Row{Path: r.Path, Bytes: r.Bytes}
+	}
+	return rows
+}
+
+func toEnvelopeRows(results []scanner.Result) []envelopeRow {
+	rows := make([]envelopeRow, 0, len(results))
+	for _, r := range results {
+		row := envelopeRow{jsonRow: makeJSONRow(r)}
+		if rule, ok := catalog.Match(r.Path); ok {
+			row.HintKey = rule.HintKey
+			row.Category = rule.Category
+			row.Advice = rule.Advice
+		}
+		rows = append(rows, row)
+	}
+	return rows
+}
+
+func agentNotes(p EnvelopeParams, status string, o *scanner.Outcome) []string {
+	notes := make([]string, 0, 4)
+	if status == StatusOK && len(o.Results) == 0 {
+		notes = append(notes, NoteResultsEmpty)
+	}
+	if o.Stats.Inaccessible > 0 && !p.IsAdmin {
+		notes = append(notes, NoteCoverageGapElevation)
+	}
+	if p.DiskSpaceKnown && p.ThresholdBytes > p.DiskFreeBytes {
+		notes = append(notes, NoteThresholdAboveFreeSpace)
+	}
+	if o.Stats.CloudPlaceholders > 0 {
+		notes = append(notes, NoteCloudRootPresent)
+	}
+	return notes
 }
 
 // encodeEnvelope marshals with the house JSON style: indent 2, unicode

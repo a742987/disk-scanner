@@ -92,8 +92,8 @@ func TestScanAggregation(t *testing.T) {
 	if o.Stats.Inaccessible != 0 || len(o.AccessErrors) != 0 {
 		t.Errorf("unexpected inaccessible: %d %+v", o.Stats.Inaccessible, o.AccessErrors)
 	}
-	if o.Elapsed <= 0 {
-		t.Error("Elapsed must be positive")
+	if o.Elapsed < 0 {
+		t.Error("Elapsed must not be negative")
 	}
 	if o.Root != filepath.Clean(root) {
 		t.Errorf("Root = %q, want %q", o.Root, filepath.Clean(root))

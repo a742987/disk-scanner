@@ -6,7 +6,7 @@ Please keep it that way.
 
 ## Development setup
 
-You need Go ≥ 1.24. Windows is the primary target; Linux/macOS builds are
+You need Go ≥ 1.27.4. Windows is the primary target; Linux/macOS builds are
 kept green by CI (the scan core is portable, `internal/win` has stubs).
 
 ```
@@ -21,12 +21,19 @@ All three gates are enforced in CI; please run them locally before opening a PR.
 
 ```
 cmd/disk-scanner     thin entry point (exit code from cli.Run)
-internal/cli         parsing, orchestration, elevation gate, completion
+internal/cli         parsing, orchestration, elevation gate, completion,
+                     `setup`, `disks`, `schema --json`
 internal/scanner     the concurrent folder scanner (the heart)
 internal/pathx       normalize/display/reparse classification invariants
+internal/catalog     embedded known-folder rules + suffix glob matcher
 internal/sizex       human size parsing/formatting
-internal/report      console table, CSV/JSON/access-log/summary writers
-internal/win         UAC, token elevation, fixed-drive enumeration (+ stubs)
+internal/report      console table, CSV/JSON/access-log/summary writers,
+                     v2 envelope + tag-driven schema tables
+internal/win         UAC, token elevation, drives, volume/disk-space,
+                     long-path policy (+ stubs)
+compat/              v1.1/v1.2 reference parsers + goldens (FR-19)
+docs/scenarios/      Q0..Q12 golden question set (FR-09)
+scripts/             manifest/checksum single source and governance gates
 ```
 
 ## Invariants you must not break
@@ -45,7 +52,15 @@ These are covered by tests; treat a failing one as a bug report:
    UTF-8-BOM, JSON key order, summary columns. A schema change needs a
    major-version argument in the PR description.
 5. **The tool is read-only** with respect to scanned trees. The only writes
-   are user-specified report files.
+   are user-specified report files and the skill install under a user
+   directory.
+6. **Envelope/row evolution is append-only** (PRD §6.1 order); legacy
+   CSV/JSON files stay five-field frozen. `schema --json` must register any
+   new field, and docs tests must stay green.
+7. **Catalog rules are data, not code**: bounded suffix globs, no regular
+   expressions, `hint_key` never renamed/deleted, advice stays conservative.
+8. **Installers consume `agent-manifest.json`** (never hard-code asset
+   names), verify before moving, and fail closed with a `reason=` line.
 
 ## Testing notes
 
@@ -58,9 +73,25 @@ These are covered by tests; treat a failing one as a bug report:
 
 ## Adding a flag
 
-Update all four: the parser (`cli.go` `flagDefs` + `setValue`), help text,
-the completion protocol, and the README table (all 10 language files if
-wording changes; keep option names untranslated).
+Update all of: the parser (`cli.go` `flagDefs` + `setValue`), help text, the
+completion protocol, every README table (×10, option names untranslated),
+INSTALL.md, SKILL.md, and the schema tests — `TestDocsContract` fails if any
+README misses the flag. Subcommand-local flags go in their own table (see
+`setupFlagDefs`), never into `flagDefs`.
+
+## Governance gates
+
+```
+bash scripts/check-deps.sh
+bash scripts/check-size.sh
+bash scripts/test-dist-tools.sh
+bash scripts/test-installers.sh
+bash compat/run.sh
+bash scripts/check-docs.sh
+```
+
+CI runs all of them; release runs the compatibility and installer gates
+immediately before publishing.
 
 ## Pull requests
 
@@ -70,6 +101,8 @@ wording changes; keep option names untranslated).
 
 ## Releases
 
-Tag `vX.Y.Z` on `main` → `release.yml` builds six platforms, injects
-version/commit/date via `-ldflags`, and publishes a GitHub Release with
-checksums. Only the repo owner cuts releases.
+Tag `vX.Y.Z` on `main` → `release.yml` pins the Go patch version, builds six
+platforms, generates `agent-manifest.json` + `checksums_sha256.txt` from the
+single-source script, verifies bidirectional integrity, runs the FR-19
+compatibility gate and installer fixture, and publishes a GitHub Release.
+Only the repo owner cuts releases.

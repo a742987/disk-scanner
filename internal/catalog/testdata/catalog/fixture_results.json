@@ -1,0 +1,9 @@
+{
+  "rows": [
+    {"path": "C:\\Windows\\Temp", "bytes": 100},
+    {"path": "C:\\Windows\\Temp\\Users\\me\\AppData\\Local\\Google\\Chrome\\User Data\\Default\\Cache", "bytes": 60},
+    {"path": "C:\\Users\\me\\AppData\\Local\\pip\\Cache", "bytes": 80},
+    {"path": "C:\\Users\\me\\Downloads", "bytes": 40},
+    {"path": "C:\\Users\\me\\mystery", "bytes": 20}
+  ]
+}

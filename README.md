@@ -54,7 +54,7 @@ Threshold: 1.00 GB | Workers: 32
 (`disk-scanner_vX.Y.Z_windows_amd64.exe` — rename to `disk-scanner.exe`).
 Checksums are in `checksums_sha256.txt`.
 
-**Or build from source** (Go ≥ 1.24):
+**Or build from source** (Go ≥ 1.27.4):
 
 ```
 go install github.com/a742987/disk-scanner/cmd/disk-scanner@latest
@@ -70,6 +70,19 @@ the machine-readable self-test `disk-scanner setup --check --json` →
 `all_ok: true`. An already-installed binary (re)installs its embedded
 SKILL.md with plain `disk-scanner setup`. Full contract: [INSTALL.md](INSTALL.md).
 
+**One-line bootstrap** (downloads the script to a file first; never pipes a remote script into an interpreter):
+
+```sh
+curl -fsSL https://github.com/a742987/disk-scanner/releases/latest/download/install.sh -o /tmp/ds-install.sh && sh /tmp/ds-install.sh
+```
+
+```powershell
+iwr https://github.com/a742987/disk-scanner/releases/latest/download/install.ps1 -OutFile $env:TEMP\ds-install.ps1; & "$env:TEMP\ds-install.ps1"
+```
+
+**Trusted source:** only `github.com/a742987/disk-scanner` releases and `raw.githubusercontent.com/a742987/disk-scanner`; no mirrors. sha256 proves transfer integrity, not provenance (see [INSTALL.md](INSTALL.md) §1).
+
+
 ## Usage
 
 ```
@@ -81,6 +94,7 @@ disk-scanner [ROOT...] [OPTIONS]
 | `--min-size SIZE` | report folders at least this big (`500MB`, `2GB`, `1.5TB`) | `1GB` |
 | `--workers N\|auto` | scanner goroutines per root | `auto` = min(32, cores×4) |
 | `--top N` | rows in the console table (`0` = none) | `100` |
+| `--max-rows N` | cap rows in the machine JSON envelope (`0` = unlimited; the smallest rows are dropped first) | `0` |
 | `--csv / --json / --access-log PATH` | write reports (single root; `-` = stdout, table suppressed) | off |
 | `--report PATH\|-` | v2 machine JSON envelope — **AI agents: see INSTALL.md** | off |
 | `--timeout DUR` | stop scan after `90s`/`10m`; partial results kept | off |
@@ -90,6 +104,9 @@ disk-scanner [ROOT...] [OPTIONS]
 | `--elevate` | relaunch through UAC with the same arguments (Windows) | off |
 | `--allow-non-admin` | run without elevation (system folders will be missing) | off |
 | `--verbose` | periodic progress lines on stderr | off |
+
+Machine control plane: `disk-scanner disks --json` (scan-free volume inventory, per-volume timeout) and `disk-scanner schema --json` (runtime self-description of every machine surface). Both are non-interactive; `setup --check --json` additionally reports the environment in the same command.
+
 
 **Multiple roots** (or `--all-drives`) switch to batch mode: results land in
 `scan_results_<timestamp>/`:

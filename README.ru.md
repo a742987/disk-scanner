@@ -54,7 +54,7 @@ Threshold: 1.00 GB | Workers: 32
 (`disk-scanner_vX.Y.Z_windows_amd64.exe` — переименуйте в `disk-scanner.exe`).
 Контрольные суммы — в `checksums_sha256.txt`.
 
-**Либо соберите из исходников** (Go ≥ 1.24):
+**Либо соберите из исходников** (Go ≥ 1.27.4):
 
 ```
 go install github.com/a742987/disk-scanner/cmd/disk-scanner@latest
@@ -70,6 +70,19 @@ go install github.com/a742987/disk-scanner/cmd/disk-scanner@latest
 `all_ok: true`. Уже установленный бинарник (пере)устанавливает встроенный
 SKILL.md простым `disk-scanner setup`. Полный контракт: [INSTALL.md](INSTALL.md).
 
+**One-line bootstrap** (downloads the script to a file first; never pipes a remote script into an interpreter):
+
+```sh
+curl -fsSL https://github.com/a742987/disk-scanner/releases/latest/download/install.sh -o /tmp/ds-install.sh && sh /tmp/ds-install.sh
+```
+
+```powershell
+iwr https://github.com/a742987/disk-scanner/releases/latest/download/install.ps1 -OutFile $env:TEMP\ds-install.ps1; & "$env:TEMP\ds-install.ps1"
+```
+
+**Trusted source:** only `github.com/a742987/disk-scanner` releases and `raw.githubusercontent.com/a742987/disk-scanner`; no mirrors. sha256 proves transfer integrity, not provenance (see [INSTALL.md](INSTALL.md) §1).
+
+
 ## Использование
 
 ```
@@ -81,6 +94,7 @@ disk-scanner [ROOT...] [OPTIONS]
 | `--min-size SIZE` | сообщать о папках не меньше этого размера (`500MB`, `2GB`, `1.5TB`) | `1GB` |
 | `--workers N\|auto` | сканирующие горутины на корень | `auto` = min(32, cores×4) |
 | `--top N` | строк в таблице консоли (`0` = не показывать) | `100` |
+| `--max-rows N` | максимум строк машинного JSON-конверта (`0` = без ограничений; сначала отбрасываются наименьшие) | `0` |
 | `--csv / --json / --access-log PATH` | записать отчёты (один корень; `-` = stdout, таблица пропущена) | выкл. |
 | `--report PATH\|-` | конверт JSON v2 для машин — **ИИ: читайте INSTALL.md** | выкл. |
 | `--timeout DUR` | остановить сканирование после `90s`/`10m`; частичные результаты сохраняются | выкл. |
@@ -90,6 +104,9 @@ disk-scanner [ROOT...] [OPTIONS]
 | `--elevate` | перезапуск через UAC с теми же аргументами (Windows) | выкл. |
 | `--allow-non-admin` | запуск без повышения (системные папки будут отсутствовать) | выкл. |
 | `--verbose` | периодические строки прогресса в stderr | выкл. |
+
+Machine control plane: `disk-scanner disks --json` (scan-free volume inventory, per-volume timeout) and `disk-scanner schema --json` (runtime self-description of every machine surface). Both are non-interactive; `setup --check --json` additionally reports the environment in the same command.
+
 
 **Несколько корней** (или `--all-drives`) переключают в пакетный режим:
 результаты складываются в `scan_results_<timestamp>/`:

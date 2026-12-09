@@ -6,6 +6,87 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+v1.3.0 — interpretation and self-description. Every legacy schema stays
+byte-frozen; all additions are appended per PRD §6.1.
+
+### Added
+
+- Envelope `disk_free_bytes` / `disk_total_bytes` (available-to-caller and
+  total volume size; GetDiskFreeSpaceExW / statvfs twins), omitted when the
+  query fails. `threshold_above_free_space` uses the same field.
+- Known-folder catalog (`internal/catalog`, 134 embedded rules, versioned):
+  envelope rows gain `hint_key` / `category` / `advice` (envelope only; CSV
+  and legacy JSON rows stay frozen), plus `stats.hinted_bytes` (outermost
+  hit wins, nested hits deduplicated). Includes Chinese-user paths
+  (WeChat/Tencent/QQ), OneDrive/Nutstore/Baidu cloud roots, WinSxS and the
+  first-batch package/browser/build caches. Advice is a closed conservative
+  enum; every rule has a witness test.
+- `agent_notes` closed enum: `results_empty`, `coverage_gap_elevation`,
+  `threshold_above_free_space`, `cloud_root_present`. Cloud placeholders
+  are detected via reparse tags (never followed) and counted, so skipped
+  cloud stubs are no longer silent.
+- `--max-rows N` (default 0 = unlimited) + envelope `results_truncated`:
+  truncates the sorted tail in the machine envelope only; `complete` keeps
+  its meaning. Canonical SKILL value is 800 (≈229 KB worst case with hints,
+  under the 256 KiB context budget).
+- `disk-scanner disks [--json]`: scan-free volume inventory with fixed
+  key order, per-volume 250 ms timeout, inline errors, network-safe.
+- `disk-scanner schema --json`: runtime self-description generated from
+  struct tags and code tables — envelope fields/types/order/conditions,
+  legacy-vs-envelope row diff, stats, disks/setup-check/schema skeletons,
+  all flags, subcommands, exit codes, agent_notes and the full catalog.
+- `setup --check --json` now appends an `environment` object: admin,
+  console, headless (binary predicate, env values 1|true|yes|on),
+  long-path policy, detected harness/skills root, bin-dir writability and
+  PATH, plus a relayable admin remedy. It never changes `all_ok`.
+- Manifest-driven installers: `install.sh` / `install.ps1` read asset
+  name/URL/sha256/version from `agent-manifest.json`, verify the manifest
+  against `checksums_sha256.txt`, enforce the owner/repo URL prefix, verify
+  the asset before moving it, and emit `reason=<code>` fail-closed lines.
+  One-line bootstrap commands in README×10 and INSTALL §2. No more
+  hard-coded asset names.
+- `scripts/gen-manifest.sh` is the single source for the manifest +
+  checksums (with per-asset `size_bytes`, build Go version and runner
+  image); `scripts/check-dist.sh` enforces bidirectional file-set/hash
+  integrity. Fixture tests cover an extra file, a missing file, a hidden
+  manifest entry, a corrupted hash and a renamed asset.
+- `docs/scenarios/` Q0..Q12 golden question set + five no-answer classes;
+  CI asserts command parsing and field registration (no LLM).
+- `compat/` v1.1/v1.2 reference parsers (Python + Node) and goldens; the
+  blocking FR-19 gate runs against fresh single and batch envelopes.
+- CI/release governance: dependency gate (only x/sys; net/http, crypto/tls,
+  archive/zip, compress/* forbidden), six-platform size gate (4 MiB cap,
+  3.70 MiB v1.3 windows budget), docs-contract gate (every flag in every
+  README, every envelope field in INSTALL), environment-matrix anchors,
+  installer behavior fixtures. Go is pinned to 1.27.4 everywhere.
+- SKILL.md upgrade: `--max-rows 800` canonical command, `disks`/`schema`
+  usage, hint/consent boundary, “net change” before/after playbook,
+  opposite-direction empty-vs-truncated rules, inaccessible/cloud guidance,
+  five-factor reconciliation and the five no-answer classes.
+
+### Changed
+
+- `go.mod` now requires the patch toolchain `go 1.27.4`; README/INSTALL/
+  CONTRIBUTING build instructions follow.
+- README×10 option tables gain `--max-rows`; all lead with the one-line
+  bootstrap and a trusted-source declaration (releases + raw.githubusercontent
+  only; sha256 ≠ anti-tamper).
+- Batch/envelope construction samples volume space per root; a failed query
+  omits the keys instead of fabricating zeros.
+
+### Fixed
+
+- Long-path policy reporting used the wrong RegGetValueW argument order and
+  always returned `unknown`; it now reports enabled/disabled correctly.
+- `sha256sum` output in binary-mode shells (`*filename`) is normalized in the
+  release tooling and installers so fixtures and Windows dev shells agree.
+
+### Not included (tracked for v1.4/v2.x per PRD)
+
+- `reclaimable` aggregation, offline ZIP bundles, largest-files Top-N,
+  quarterly AV/WSL drills, corpus release assets, `skills emit` and POSIX
+  full parity.
+
 ## [1.2.0] - 2026-12-06
 
 Agent-facing layer added (machine contract + one-shot self-install); every

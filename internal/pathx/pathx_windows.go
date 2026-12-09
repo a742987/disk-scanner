@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"golang.org/x/sys/windows"
 )
@@ -42,6 +43,9 @@ func isReparseEntry(e fs.DirEntry) (bool, error) {
 }
 
 // isReparseInfo checks the raw reparse attribute from entry metadata.
+// os.FileInfo.Sys() carries the stdlib syscall.Win32FileAttributeData, not
+// the x/sys twin; checking only the latter silently missed junctions and
+// cloud placeholders (both surface as ModeIrregular in Go 1.27).
 func isReparseInfo(fi fs.FileInfo) (bool, error) {
 	if fi == nil {
 		return false, nil
@@ -49,7 +53,10 @@ func isReparseInfo(fi fs.FileInfo) (bool, error) {
 	if fi.Mode()&fs.ModeSymlink != 0 {
 		return true, nil
 	}
-	if d, ok := fi.Sys().(*windows.Win32FileAttributeData); ok {
+	switch d := fi.Sys().(type) {
+	case *syscall.Win32FileAttributeData:
+		return d.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0, nil
+	case *windows.Win32FileAttributeData:
 		return d.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0, nil
 	}
 	return false, nil

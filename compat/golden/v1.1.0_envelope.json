@@ -1,0 +1,29 @@
+{
+  "schema_version": 2,
+  "tool": "disk-scanner",
+  "version": "1.1.0",
+  "root": "C:\\Users\\me",
+  "threshold_bytes": 1073741824,
+  "workers": 8,
+  "complete": true,
+  "status": "ok",
+  "elapsed_seconds": 1.2,
+  "stats": {
+    "dirs_seen": 10,
+    "dirs_scanned": 10,
+    "files_seen": 42,
+    "inaccessible": 0
+  },
+  "results": [
+    {
+      "bytes": 5010,
+      "human_size": "4.89 KB",
+      "files": 3,
+      "inaccessible_entries": 0,
+      "path": "C:\\Users\\me\\AppData"
+    }
+  ],
+  "access_errors": [],
+  "access_errors_total": 0,
+  "access_errors_truncated": false
+}

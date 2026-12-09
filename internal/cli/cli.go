@@ -33,6 +33,8 @@ const (
 	actionCompletion
 	actionComplete
 	actionSetup
+	actionDisks
+	actionSchema
 )
 
 // Options is the parsed command line.
@@ -41,6 +43,7 @@ type Options struct {
 	MinSize       int64
 	Workers       int
 	Top           int
+	MaxRows       int           // 0 = unlimited (envelope rows only)
 	Timeout       time.Duration // 0 = no deadline
 	CSV           string
 	JSON          string
@@ -63,6 +66,9 @@ type Options struct {
 	SetupCheck       bool   // actionSetup
 	SetupJSON        bool   // actionSetup
 	SetupPrintBinDir bool   // actionSetup
+
+	DisksJSON  bool // actionDisks
+	SchemaJSON bool // actionSchema
 }
 
 type flagDef struct {
@@ -75,6 +81,7 @@ var flagDefs = []flagDef{
 	{"min-size", true, "minimum folder size to report (default 1GB; e.g. 500MB, 2GB, 1.5TB)"},
 	{"workers", true, "scanner threads per root (default auto = min(32, cpus*4))"},
 	{"top", true, "rows in the console table, 0 = none (default 100)"},
+	{"max-rows", true, "cap machine-envelope results at N rows, 0 = unlimited (smallest rows dropped first)"},
 	{"timeout", true, "stop scanning after a duration like 90s or 10m (partial results kept)"},
 	{"csv", true, "write CSV report ('-' = stdout; single root, without --out-dir)"},
 	{"json", true, "write JSON report ('-' = stdout; single root, without --out-dir)"},
@@ -107,6 +114,8 @@ Usage:
   disk-scanner [ROOT...] [OPTIONS]
   disk-scanner completion powershell|bash|zsh|fish [--auto-install]
   disk-scanner setup [--agent auto|claude|none] [--skill-dir DIR] [--check [--json]]
+  disk-scanner disks [--json]
+  disk-scanner schema --json
 
 ROOT is a directory to scan; repeat for batch mode (default: C:\ on
 Windows, / elsewhere; --all-drives overrides).
@@ -140,8 +149,15 @@ Agent setup (AI agents: full contract in INSTALL.md):
                                         targets any other skills root,
                                         --agent none skips the skill
   disk-scanner setup --check --json     machine-readable install checklist
-                                        (binary / envelope / skill)
+                                        (binary / envelope / skill) plus the
+                                        environment report (why it may fail)
   disk-scanner setup --print-bin-dir    user dir release installers use
+
+Machine control plane:
+  disk-scanner disks [--json]           volume inventory (no scan; per-volume
+                                        space under an independent timeout)
+  disk-scanner schema --json            runtime self-description of every
+                                        machine-readable output surface
 
 Exit codes:
   0 success          1 batch mode: some roots failed
@@ -219,6 +235,10 @@ func Parse(args []string) (actionKind, *Options, error) {
 				return parseComplete(opts, args[i+1:])
 			case "setup":
 				return parseSetup(opts, args[i+1:])
+			case "disks":
+				return parseDisks(opts, args[i+1:])
+			case "schema":
+				return parseSchema(opts, args[i+1:])
 			}
 		}
 		positional = append(positional, a)
@@ -233,10 +253,45 @@ func Parse(args []string) (actionKind, *Options, error) {
 			return parseComplete(opts, positional[1:])
 		case "setup":
 			return parseSetup(opts, positional[1:])
+		case "disks":
+			return parseDisks(opts, positional[1:])
+		case "schema":
+			return parseSchema(opts, positional[1:])
 		}
 		opts.Roots = append(opts.Roots, positional...)
 	}
 	return actionScan, opts, nil
+}
+
+// parseDisks implements `disk-scanner disks [--json]`: a scan-free volume
+// inventory. Its grammar is isolated from flagDefs (R-08 pattern).
+func parseDisks(o *Options, rest []string) (actionKind, *Options, error) {
+	for _, a := range rest {
+		switch a {
+		case "--json":
+			o.DisksJSON = true
+		default:
+			return actionDisks, o, fmt.Errorf("unknown option %q for disks (usage: disk-scanner disks [--json])", a)
+		}
+	}
+	return actionDisks, o, nil
+}
+
+// parseSchema implements `disk-scanner schema --json`. The command exists
+// only for machines; there is no human rendering to drift out of sync.
+func parseSchema(o *Options, rest []string) (actionKind, *Options, error) {
+	for _, a := range rest {
+		switch a {
+		case "--json":
+			o.SchemaJSON = true
+		default:
+			return actionSchema, o, fmt.Errorf("unknown option %q for schema (usage: disk-scanner schema --json)", a)
+		}
+	}
+	if !o.SchemaJSON {
+		return actionSchema, o, errors.New("schema writes JSON only: use disk-scanner schema --json")
+	}
+	return actionSchema, o, nil
 }
 
 // parseSetup implements `disk-scanner setup [...]` — the agent-facing
@@ -322,6 +377,12 @@ func setValue(o *Options, name, value string) error {
 			return fmt.Errorf("invalid --top %q: want an integer", value)
 		}
 		o.Top = n
+	case "max-rows":
+		n, err := strconv.Atoi(value)
+		if err != nil || n < 0 {
+			return fmt.Errorf("invalid --max-rows %q: want an integer >= 0", value)
+		}
+		o.MaxRows = n
 	case "timeout":
 		d, err := time.ParseDuration(value)
 		if err != nil || d <= 0 {

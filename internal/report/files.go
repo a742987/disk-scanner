@@ -23,16 +23,20 @@ type jsonRow struct {
 	Path                string `json:"path"`
 }
 
+func makeJSONRow(r scanner.Result) jsonRow {
+	return jsonRow{
+		Bytes:               r.Bytes,
+		HumanSize:           sizex.Human(r.Bytes),
+		Files:               r.Files,
+		InaccessibleEntries: r.Denied,
+		Path:                r.Path,
+	}
+}
+
 func toRows(results []scanner.Result) []jsonRow {
 	rows := make([]jsonRow, 0, len(results))
 	for _, r := range results {
-		rows = append(rows, jsonRow{
-			Bytes:               r.Bytes,
-			HumanSize:           sizex.Human(r.Bytes),
-			Files:               r.Files,
-			InaccessibleEntries: r.Denied,
-			Path:                r.Path,
-		})
+		rows = append(rows, makeJSONRow(r))
 	}
 	return rows
 }

@@ -77,13 +77,37 @@ func TestJunctionSkippedEndToEnd(t *testing.T) {
 	}
 	seen := map[string]EntryKind{}
 	for _, e := range entries {
-		kind, _, _ := Kind(e)
+		kind, _, reparse, err := KindEx(e)
+		if err != nil {
+			t.Fatalf("KindEx(%s): %v", e.Name(), err)
+		}
 		seen[e.Name()] = kind
+		if e.Name() == "junction" {
+			if !reparse {
+				t.Error("junction must be flagged as reparse (cloud counting relies on it)")
+			}
+			if CloudPlaceholder(Normalize(link)) {
+				t.Error("a mount-point junction is not a cloud placeholder")
+			}
+		}
 	}
 	if got := seen["junction"]; got != KindSkip {
 		t.Errorf("junction classified as %v, want KindSkip", got)
 	}
 	if got := seen["real"]; got != KindDir {
 		t.Errorf("real dir classified as %v, want KindDir", got)
+	}
+}
+
+func TestCloudReparseTags(t *testing.T) {
+	for _, tag := range []uint32{0x9000001A, 0x9000A01A, 0x80000021} {
+		if !IsCloudReparseTag(tag) {
+			t.Errorf("tag %#x should be a cloud placeholder", tag)
+		}
+	}
+	for _, tag := range []uint32{0xA0000003 /* mount point */, 0xA000000C /* symlink */, 0x80000017 /* WOF */} {
+		if IsCloudReparseTag(tag) {
+			t.Errorf("tag %#x must not count as cloud", tag)
+		}
 	}
 }

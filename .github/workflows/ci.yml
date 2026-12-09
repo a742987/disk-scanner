@@ -14,13 +14,14 @@ concurrency:
 
 jobs:
   lint:
-    name: Lint (gofmt, vet, staticcheck, completion syntax)
+    name: Lint (gofmt, vet, staticcheck, script syntax)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.27"
+          # FR-21: patch-level pin, not a floating minor.
+          go-version: "1.27.4"
           cache: true
       - name: gofmt
         run: |
@@ -43,8 +44,13 @@ jobs:
           /tmp/disk-scanner completion zsh  | zsh -n
           /tmp/disk-scanner completion fish > /tmp/disk.fish
           fish -N /tmp/disk.fish
-      - name: agent installer script parses
-        run: bash -n scripts/install.sh
+      - name: shell scripts parse
+        run: |
+          for f in scripts/*.sh compat/run.sh; do bash -n "$f"; done
+      - name: agent installer parses (pwsh)
+        shell: pwsh
+        run: |
+          $null = [ScriptBlock]::Create((Get-Content -Raw "scripts/install.ps1"))
 
   test:
     name: Test (${{ matrix.os }}, go ${{ matrix.go }})
@@ -52,7 +58,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        go: ["1.26", "1.27"]
+        go: ["1.27.4"]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -71,8 +77,32 @@ jobs:
           go build -o "$env:TEMP\disk-scanner.exe" ./cmd/disk-scanner
           $script = (& "$env:TEMP\disk-scanner.exe" completion powershell) -join "`n"
           $null = [ScriptBlock]::Create($script)
-      - name: agent installer script parses (pwsh)
+      - name: agent installer parses (pwsh)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $null = [ScriptBlock]::Create((Get-Content -Raw "scripts/install.ps1"))
+
+  governance:
+    name: Compatibility & governance gates
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.4"
+          cache: true
+      - name: Dependency gate (only x/sys; four forbidden packages)
+        run: bash scripts/check-deps.sh
+      - name: Size gate (release flags, all platforms)
+        run: bash scripts/check-size.sh
+      - name: Manifest/checksum single-source fixture
+        run: bash scripts/test-dist-tools.sh
+      - name: Installer behavior fixture (fail-closed, retry, hash sandbox)
+        run: bash scripts/test-installers.sh
+      - name: Old-parser compatibility gate (FR-19)
+        run: bash compat/run.sh
+      - name: Documentation anchors
+        run: bash scripts/check-docs.sh
+      - name: Docs contract tests
+        run: go test ./internal/cli -run 'TestDocsContract|TestGoldenScenarios|TestSubcommandBudget' -count=1 -v

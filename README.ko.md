@@ -51,7 +51,7 @@ Threshold: 1.00 GB | Workers: 32
 (`disk-scanner_vX.Y.Z_windows_amd64.exe` — `disk-scanner.exe`로 이름 변경).
 체크섬은 `checksums_sha256.txt`에 있습니다.
 
-**또는 소스에서 빌드**(Go ≥ 1.24):
+**또는 소스에서 빌드**(Go ≥ 1.27.4):
 
 ```
 go install github.com/a742987/disk-scanner/cmd/disk-scanner@latest
@@ -66,6 +66,19 @@ go install github.com/a742987/disk-scanner/cmd/disk-scanner@latest
 `all_ok: true`로 완료됩니다. 이미 설치된 바이너리는 `disk-scanner setup` 하나로
 내장 SKILL.md를 (재)설치할 수 있습니다. 전체 계약은 [INSTALL.md](INSTALL.md) 참조.
 
+**One-line bootstrap** (downloads the script to a file first; never pipes a remote script into an interpreter):
+
+```sh
+curl -fsSL https://github.com/a742987/disk-scanner/releases/latest/download/install.sh -o /tmp/ds-install.sh && sh /tmp/ds-install.sh
+```
+
+```powershell
+iwr https://github.com/a742987/disk-scanner/releases/latest/download/install.ps1 -OutFile $env:TEMP\ds-install.ps1; & "$env:TEMP\ds-install.ps1"
+```
+
+**Trusted source:** only `github.com/a742987/disk-scanner` releases and `raw.githubusercontent.com/a742987/disk-scanner`; no mirrors. sha256 proves transfer integrity, not provenance (see [INSTALL.md](INSTALL.md) §1).
+
+
 ## 사용법
 
 ```
@@ -77,6 +90,7 @@ disk-scanner [ROOT...] [OPTIONS]
 | `--min-size SIZE` | 최소 이만한 크기(`500MB`, `2GB`, `1.5TB`)인 폴더 보고 | `1GB` |
 | `--workers N\|auto` | 루트당 스캔 goroutine 수 | `auto` = min(32, cores×4) |
 | `--top N` | 콘솔 표의 행 수(`0` = 없음) | `100` |
+| `--max-rows N` | 머신 JSON 엔벨로프의 최대 행 수(`0` = 무제한, 작은 행부터 잘림) | `0` |
 | `--csv / --json / --access-log PATH` | 보고서 쓰기(단일 루트만;`-` = 표준 출력, 표 생략) | off |
 | `--report PATH\|-` | v2 기계 JSON 인벨로프 — **AI 에이전트는 INSTALL.md 참조** | off |
 | `--timeout DUR` | `90s`/`10m` 후 스캔 중단, 부분 결과 유지 | off |
@@ -86,6 +100,9 @@ disk-scanner [ROOT...] [OPTIONS]
 | `--elevate` | 같은 인수로 UAC를 통해 재시작(Windows) | off |
 | `--allow-non-admin` | 승권 없이 실행(시스템 폴더는 누락됩니다) | off |
 | `--verbose` | 진행 상황을 주기적으로 stderr에 출력 | off |
+
+Machine control plane: `disk-scanner disks --json` (scan-free volume inventory, per-volume timeout) and `disk-scanner schema --json` (runtime self-description of every machine surface). Both are non-interactive; `setup --check --json` additionally reports the environment in the same command.
+
 
 **여러 루트**(또는 `--all-drives`)를 지정하면 배치 모드로 전환되어 결과가
 `scan_results_<timestamp>/`에 저장됩니다:

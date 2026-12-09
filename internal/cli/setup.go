@@ -24,6 +24,7 @@ import (
 	diskscanner "github.com/a742987/disk-scanner"
 	"github.com/a742987/disk-scanner/internal/report"
 	"github.com/a742987/disk-scanner/internal/scanner"
+	"github.com/a742987/disk-scanner/internal/win"
 )
 
 // setupFlagDefs feeds --help prose and the __complete protocol. These are
@@ -38,18 +39,38 @@ var setupFlagDefs = []flagDef{
 
 // checkReport is the `setup --check --json` contract. Field order IS the
 // emitted key order; consumers (agents) rely on it being stable.
+// `environment` is appended after `checks` and never changes all_ok: the
+// checks answer "is it installed", the environment answers "why might it
+// not work here" (FR-10, absorbing the former doctor idea).
 type checkReport struct {
-	SchemaVersion int          `json:"schema_version"`
-	Tool          string       `json:"tool"`
-	Version       string       `json:"version"`
-	AllOK         bool         `json:"all_ok"`
-	Checks        []checkEntry `json:"checks"`
+	SchemaVersion int               `json:"schema_version"`
+	Tool          string            `json:"tool"`
+	Version       string            `json:"version"`
+	AllOK         bool              `json:"all_ok"`
+	Checks        []checkEntry      `json:"checks"`
+	Environment   environmentReport `json:"environment"`
 }
 
 type checkEntry struct {
 	Name   string `json:"name"`
 	Status string `json:"status"` // ok | fail | skip
 	Detail string `json:"detail"`
+}
+
+// environmentReport reuses the checkEntry vocabulary for its qualitative
+// items while keeping the named facts (admin/console/headless/policy) as
+// plain values agents can branch on without parsing prose.
+type environmentReport struct {
+	IsAdmin        bool       `json:"is_admin"`
+	HasConsole     bool       `json:"has_console"`
+	Headless       bool       `json:"headless"`
+	LongPathPolicy string     `json:"long_path_policy"`
+	Harness        checkEntry `json:"harness"`
+	SkillsRoot     string     `json:"skills_root"`
+	BinDir         string     `json:"bin_dir"`
+	BinDirWritable checkEntry `json:"bin_dir_writable"`
+	BinDirOnPath   checkEntry `json:"bin_dir_on_path"`
+	AdminRemedy    string     `json:"admin_remedy,omitempty"`
 }
 
 const (
@@ -109,7 +130,7 @@ func setupCheck(o *Options, stdout, stderr io.Writer) int {
 		enc.SetIndent("", "  ")
 		if err := enc.Encode(checkReport{
 			SchemaVersion: 1, Tool: toolName, Version: Version(),
-			AllOK: allOK, Checks: checks,
+			AllOK: allOK, Checks: checks, Environment: buildEnvironment(o),
 		}); err != nil {
 			fmt.Fprintf(stderr, "disk-scanner setup: writing check: %v\n", err)
 			return ExitPartial
@@ -184,6 +205,87 @@ func checkEnvelope() checkEntry {
 	}
 	return checkEntry{Name: "envelope", Status: checkOK,
 		Detail: fmt.Sprintf("micro-scan of %s round-tripped through the v2 envelope", out.Root)}
+}
+
+// environmentReport answers "why might this install not work here" without
+// touching the all_ok verdict. headless is the binary's own determination
+// used by the elevation guard, not the raw env string (1|true|yes|on all
+// count).
+func buildEnvironment(o *Options) environmentReport {
+	hasConsole := canElevateFunc()
+	admin := isAdminFunc()
+	env := environmentReport{
+		IsAdmin:        admin,
+		HasConsole:     hasConsole,
+		Headless:       !hasConsole || headlessEnv(),
+		LongPathPolicy: win.LongPathsPolicy(),
+		BinDir:         binDir(),
+	}
+	if !admin {
+		env.AdminRemedy = "Run the terminal (or the agent session) elevated for system folders; agents should pass --allow-non-admin and report Denied instead of attempting UAC."
+	}
+
+	target, harness := skillTarget(o)
+	switch {
+	case target == "" && o.SetupAgent == "none":
+		env.Harness = checkEntry{Name: "harness", Status: checkSkip, Detail: "--agent none: skill install disabled"}
+	case target == "":
+		env.Harness = checkEntry{Name: "harness", Status: checkFail,
+			Detail: "no harness detected (no CLAUDE_CONFIG_DIR, no ~/.claude); use: disk-scanner setup --skill-dir DIR"}
+	default:
+		env.SkillsRoot = filepath.Dir(filepath.Dir(target))
+		env.Harness = checkEntry{Name: "harness", Status: checkOK, Detail: harness}
+	}
+
+	switch st, err := os.Stat(env.BinDir); {
+	case os.IsNotExist(err):
+		env.BinDirWritable = checkEntry{Name: "bin_dir_writable", Status: checkSkip,
+			Detail: "directory does not exist yet; the installer creates it"}
+	case err != nil:
+		env.BinDirWritable = checkEntry{Name: "bin_dir_writable", Status: checkFail, Detail: err.Error()}
+	case !st.IsDir():
+		env.BinDirWritable = checkEntry{Name: "bin_dir_writable", Status: checkFail, Detail: "not a directory"}
+	default:
+		if f, err := os.CreateTemp(env.BinDir, ".disk-scanner-write-test-*"); err != nil {
+			env.BinDirWritable = checkEntry{Name: "bin_dir_writable", Status: checkFail, Detail: err.Error()}
+		} else {
+			name := f.Name()
+			_ = f.Close()
+			_ = os.Remove(name)
+			env.BinDirWritable = checkEntry{Name: "bin_dir_writable", Status: checkOK, Detail: env.BinDir}
+		}
+	}
+
+	if onPath(env.BinDir) {
+		env.BinDirOnPath = checkEntry{Name: "bin_dir_on_path", Status: checkOK, Detail: env.BinDir}
+	} else {
+		env.BinDirOnPath = checkEntry{Name: "bin_dir_on_path", Status: checkFail,
+			Detail: env.BinDir + " is not on PATH; add it to the *user* PATH (never the system PATH)"}
+	}
+	return env
+}
+
+// onPath compares PATH entries, case-insensitively on Windows and after
+// cleaning, without requiring the directory to exist.
+func onPath(dir string) bool {
+	if dir == "" {
+		return false
+	}
+	want := filepath.Clean(dir)
+	for _, p := range filepath.SplitList(os.Getenv("PATH")) {
+		if p == "" {
+			continue
+		}
+		got := filepath.Clean(p)
+		if goos == "windows" {
+			if strings.EqualFold(got, want) {
+				return true
+			}
+		} else if got == want {
+			return true
+		}
+	}
+	return false
 }
 
 func checkSkill(o *Options) checkEntry {

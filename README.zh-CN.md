@@ -49,7 +49,7 @@ Threshold: 1.00 GB | Workers: 32
 (`disk-scanner_vX.Y.Z_windows_amd64.exe` —— 重命名为 `disk-scanner.exe`)。
 校验和见 `checksums_sha256.txt`。
 
-**或者从源码构建**(Go ≥ 1.24):
+**或者从源码构建**(Go ≥ 1.27.4):
 
 ```
 go install github.com/a742987/disk-scanner/cmd/disk-scanner@latest
@@ -64,6 +64,19 @@ go install github.com/a742987/disk-scanner/cmd/disk-scanner@latest
 `disk-scanner setup` 即可(重新)安装其内嵌的 SKILL.md。完整契约见
 [INSTALL.md](INSTALL.md)。
 
+**One-line bootstrap** (downloads the script to a file first; never pipes a remote script into an interpreter):
+
+```sh
+curl -fsSL https://github.com/a742987/disk-scanner/releases/latest/download/install.sh -o /tmp/ds-install.sh && sh /tmp/ds-install.sh
+```
+
+```powershell
+iwr https://github.com/a742987/disk-scanner/releases/latest/download/install.ps1 -OutFile $env:TEMP\ds-install.ps1; & "$env:TEMP\ds-install.ps1"
+```
+
+**Trusted source:** only `github.com/a742987/disk-scanner` releases and `raw.githubusercontent.com/a742987/disk-scanner`; no mirrors. sha256 proves transfer integrity, not provenance (see [INSTALL.md](INSTALL.md) §1).
+
+
 ## 用法
 
 ```
@@ -75,6 +88,7 @@ disk-scanner [ROOT...] [OPTIONS]
 | `--min-size SIZE` | 报告至少这么大(`500MB`、`2GB`、`1.5TB`)的文件夹 | `1GB` |
 | `--workers N\|auto` | 每个根目录的扫描 goroutine 数 | `auto` = min(32, cores×4) |
 | `--top N` | 控制台表格的行数(`0` = 不显示) | `100` |
+| `--max-rows N` | 机器 JSON 信封的最大行数（`0` = 不限；从最小的行开始截断） | `0` |
 | `--csv / --json / --access-log PATH` | 写出报告(仅限单个根目录;`-` = 标准输出,此时省略表格) | 关闭 |
 | `--report PATH\|-` | v2 机器 JSON 信封——**AI 代理请读 INSTALL.md** | 关闭 |
 | `--timeout DUR` | `90s`/`10m` 后停止扫描;保留部分结果 | 关闭 |
@@ -84,6 +98,9 @@ disk-scanner [ROOT...] [OPTIONS]
 | `--elevate` | 通过 UAC 以相同参数重新启动(Windows) | 关闭 |
 | `--allow-non-admin` | 不提权直接运行(将缺失系统文件夹) | 关闭 |
 | `--verbose` | 定期向 stderr 输出进度信息 | 关闭 |
+
+Machine control plane: `disk-scanner disks --json` (scan-free volume inventory, per-volume timeout) and `disk-scanner schema --json` (runtime self-description of every machine surface). Both are non-interactive; `setup --check --json` additionally reports the environment in the same command.
+
 
 **多个根目录**(或使用 `--all-drives`)会切换到批量模式:结果写入
 `scan_results_<timestamp>/`:

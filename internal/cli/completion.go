@@ -211,6 +211,14 @@ func provideCompletions(line string, w io.Writer) {
 		return
 	}
 
+	// disks / schema accept exactly one switch.
+	if len(tokens) > 0 && (tokens[0] == "disks" || tokens[0] == "schema") {
+		if strings.HasPrefix(last, "-") || last == "" {
+			emit(w, []string{"--json"}, "machine-readable JSON", last)
+		}
+		return
+	}
+
 	// Completing a flag's value?
 	if len(tokens) > 0 {
 		prev := tokens[len(tokens)-1]
@@ -222,6 +230,8 @@ func provideCompletions(line string, w io.Writer) {
 				emitPaths(w, last, true)
 			case "workers":
 				emit(w, []string{"auto", "4", "8", "16", "32"}, "worker threads", last)
+			case "max-rows":
+				emit(w, []string{"100", "500", "800", "2000"}, "envelope row cap", last)
 			case "timeout":
 				emit(w, []string{"30s", "60s", "5m", "30m", "1h"}, "duration", last)
 			}
@@ -247,6 +257,8 @@ func provideCompletions(line string, w io.Writer) {
 			for _, sc := range []struct{ name, desc string }{
 				{"completion", "generate shell completion script"},
 				{"setup", "install/verify the embedded agent skill pack"},
+				{"disks", "scan-free volume inventory"},
+				{"schema", "runtime self-description (--json)"},
 			} {
 				if strings.HasPrefix(sc.name, want) {
 					fmt.Fprintf(w, "%s\t%s\n", sc.name, sc.desc)

@@ -63,47 +63,66 @@ func Join(parent, name string) string {
 // It returns the kind and, for KindFile, the entry's FileInfo (used for the
 // size). For KindSkip a non-nil error means the entry is inaccessible.
 func Kind(e fs.DirEntry) (EntryKind, fs.FileInfo, error) {
+	kind, fi, _, err := KindEx(e)
+	return kind, fi, err
+}
+
+// KindEx is Kind plus a reparse flag: true when the skip is a junction,
+// symlink or reparse point (as opposed to a socket/device). The scanner uses
+// it to count cloud placeholders while still never entering them.
+func KindEx(e fs.DirEntry) (kind EntryKind, fi fs.FileInfo, reparse bool, err error) {
 	typ := e.Type()
 	if typ != 0 {
 		if typ&fs.ModeSymlink != 0 {
-			return KindSkip, nil, nil
+			return KindSkip, nil, true, nil
 		}
 		if !typ.IsDir() && !typ.IsRegular() {
-			return KindSkip, nil, nil // socket, fifo, device, ...
+			// ModeIrregular covers cloud placeholders and dedup stubs on
+			// Windows: reparse-backed but not ModeSymlink. Ask the metadata
+			// once so cloud counting can see them.
+			fi, err := e.Info()
+			if err != nil {
+				return KindSkip, nil, false, nil
+			}
+			rep, rerr := isReparseInfo(fi)
+			return KindSkip, nil, rerr == nil && rep, nil
 		}
 	} else {
 		// Unknown d_type (rare network filesystems): resolve once via lstat.
 		fi, err := e.Info()
 		if err != nil {
-			return KindSkip, nil, err
+			return KindSkip, nil, false, err
 		}
 		typ = fi.Mode()
-		if typ&fs.ModeSymlink != 0 || !typ.IsDir() && !typ.IsRegular() {
-			return KindSkip, nil, nil
+		if typ&fs.ModeSymlink != 0 {
+			return KindSkip, nil, true, nil
+		}
+		if !typ.IsDir() && !typ.IsRegular() {
+			return KindSkip, nil, false, nil
 		}
 	}
 
 	if typ.IsDir() {
 		rep, err := isReparseEntry(e)
 		if err != nil {
-			return KindSkip, nil, err
+			return KindSkip, nil, false, err
 		}
 		if rep {
-			return KindSkip, nil, nil
+			return KindSkip, nil, true, nil
 		}
-		return KindDir, nil, nil
+		return KindDir, nil, false, nil
 	}
 
-	fi, err := e.Info() // Windows: cached attributes, free. Unix: stat call.
+	fi, err = e.Info() // Windows: cached attributes, free. Unix: stat call.
 	if err != nil {
-		return KindSkip, nil, err
+		return KindSkip, nil, false, err
 	}
 	rep, err := isReparseInfo(fi)
 	if err != nil {
-		return KindSkip, nil, err
+		return KindSkip, nil, false, err
 	}
 	if rep {
-		return KindSkip, nil, nil
+		return KindSkip, nil, true, nil
 	}
-	return KindFile, fi, nil
+	return KindFile, fi, false, nil
 }

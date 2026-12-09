@@ -32,6 +32,8 @@ var (
 	elevateFunc     = win.Elevate
 	canElevateFunc  = win.CanElevate
 	fixedDrivesFunc = win.FixedDrives
+	volumesFunc     = win.Volumes
+	diskSpaceFunc   = win.DiskSpace
 	goos            = runtime.GOOS
 )
 
@@ -66,6 +68,10 @@ func RunWithContext(ctx context.Context, args []string, stdout, stderr io.Writer
 		return runComplete(opts, stdout)
 	case actionSetup:
 		return runSetup(opts, stdout, stderr)
+	case actionDisks:
+		return runDisks(opts, stdout, stderr)
+	case actionSchema:
+		return runSchema(opts, stdout, stderr)
 	}
 	return runScan(ctx, args, opts, stdout, stderr)
 }
@@ -299,10 +305,7 @@ func runSingle(ctx context.Context, root string, o *Options, workers int, stdout
 		func(w io.Writer) error { return report.AccessLogWriter(w, out.AccessErrors) }); code != ExitOK {
 		return code
 	}
-	env := report.MakeEnvelope(report.EnvelopeParams{
-		Tool: toolName, Version: Version(), Root: out.Root,
-		ThresholdBytes: o.MinSize, Workers: workers,
-	}, status, errText, out)
+	env := envelopeFor(out, root, o, workers, status, errText)
 	if code := writeSink("Report", o.Report,
 		func(p string) error { return report.EnvelopeFile(p, env) },
 		func(w io.Writer) error { return report.EnvelopeWriter(w, env) }); code != ExitOK {
@@ -436,10 +439,7 @@ func runBatch(ctx context.Context, roots []string, o *Options, workers int, stdo
 			Drive: r.root, ExitCode: code, Seconds: r.seconds,
 			Csv: csvPath, AccessLog: accessPath, RunLog: runLogPath,
 		})
-		envs = append(envs, report.MakeEnvelope(report.EnvelopeParams{
-			Tool: toolName, Version: Version(), Root: r.root,
-			ThresholdBytes: o.MinSize, Workers: workers,
-		}, status, errText, r.outcome))
+		envs = append(envs, envelopeFor(r.outcome, r.root, o, workers, status, errText))
 	}
 
 	sort.Slice(summary, func(i, j int) bool { return summary[i].Drive < summary[j].Drive })
@@ -467,6 +467,21 @@ func runBatch(ctx context.Context, roots []string, o *Options, workers int, stdo
 	default:
 		return ExitPartial
 	}
+}
+
+// envelopeFor assembles the per-root v2 envelope, sampling the volume once
+// per root. A failed volume query omits the disk keys rather than inventing
+// zeros (FR-01).
+func envelopeFor(out *scanner.Outcome, root string, o *Options, workers int, status, errText string) report.Envelope {
+	p := report.EnvelopeParams{
+		Tool: toolName, Version: Version(), Root: root,
+		ThresholdBytes: o.MinSize, Workers: workers,
+		IsAdmin: isAdminFunc(), MaxRows: o.MaxRows,
+	}
+	if free, total, err := diskSpaceFunc(pathx.Normalize(root)); err == nil {
+		p.DiskFreeBytes, p.DiskTotalBytes, p.DiskSpaceKnown = free, total, true
+	}
+	return report.MakeEnvelope(p, status, errText, out)
 }
 
 var nonLabelRunes = regexp.MustCompile(`[^a-z0-9]+`)

@@ -52,7 +52,7 @@ Threshold: 1.00 GB | Workers: 32
 (`disk-scanner_vX.Y.Z_windows_amd64.exe` —— `disk-scanner.exe` にリネーム)。
 チェックサムは `checksums_sha256.txt` にあります。
 
-**またはソースからビルド**(Go ≥ 1.24):
+**またはソースからビルド**(Go ≥ 1.27.4):
 
 ```
 go install github.com/a742987/disk-scanner/cmd/disk-scanner@latest
@@ -68,6 +68,19 @@ go install github.com/a742987/disk-scanner/cmd/disk-scanner@latest
 バイナリは `disk-scanner setup` だけで組み込み SKILL.md を(再)導入できます。
 完全な契約は [INSTALL.md](INSTALL.md) を参照。
 
+**One-line bootstrap** (downloads the script to a file first; never pipes a remote script into an interpreter):
+
+```sh
+curl -fsSL https://github.com/a742987/disk-scanner/releases/latest/download/install.sh -o /tmp/ds-install.sh && sh /tmp/ds-install.sh
+```
+
+```powershell
+iwr https://github.com/a742987/disk-scanner/releases/latest/download/install.ps1 -OutFile $env:TEMP\ds-install.ps1; & "$env:TEMP\ds-install.ps1"
+```
+
+**Trusted source:** only `github.com/a742987/disk-scanner` releases and `raw.githubusercontent.com/a742987/disk-scanner`; no mirrors. sha256 proves transfer integrity, not provenance (see [INSTALL.md](INSTALL.md) §1).
+
+
 ## 使い方
 
 ```
@@ -79,6 +92,7 @@ disk-scanner [ROOT...] [OPTIONS]
 | `--min-size SIZE` | これ以上のサイズのフォルダを報告(`500MB`、`2GB`、`1.5TB`) | `1GB` |
 | `--workers N\|auto` | ルートあたりのスキャン用 goroutine 数 | `auto` = min(32, cores×4) |
 | `--top N` | コンソール表の行数(`0` = 表示しない) | `100` |
+| `--max-rows N` | 機械向け JSON エンベロープの最大行数（`0` = 無制限、小さい行から切り捨て） | `0` |
 | `--csv / --json / --access-log PATH` | レポートを書き出す(単一ルートのみ;`-` = 標準出力、表は省略) | off |
 | `--report PATH\|-` | v2 機械向けJSONエンベロープ——**AIエージェントはINSTALL.mdへ** | off |
 | `--timeout DUR` | `90s`/`10m` でスキャン停止、部分結果は保持 | off |
@@ -88,6 +102,9 @@ disk-scanner [ROOT...] [OPTIONS]
 | `--elevate` | UAC 経由で同じ引数により権限を昇格して再起動(Windows) | off |
 | `--allow-non-admin` | 昇格なしで実行(システムフォルダは欠落します) | off |
 | `--verbose` | 進行状況を定期的に stderr へ出力 | off |
+
+Machine control plane: `disk-scanner disks --json` (scan-free volume inventory, per-volume timeout) and `disk-scanner schema --json` (runtime self-description of every machine surface). Both are non-interactive; `setup --check --json` additionally reports the environment in the same command.
+
 
 **複数のルート**(または `--all-drives`)を指定するとバッチモードに切り替わり、
 結果は `scan_results_<timestamp>/` に出力されます:
