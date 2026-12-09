@@ -44,6 +44,7 @@ type Options struct {
 	Workers       int
 	Top           int
 	MaxRows       int           // 0 = unlimited (envelope rows only)
+	FilesTop      int           // 0 = off; N largest files in the envelope
 	Timeout       time.Duration // 0 = no deadline
 	CSV           string
 	JSON          string
@@ -82,6 +83,7 @@ var flagDefs = []flagDef{
 	{"workers", true, "scanner threads per root (default auto = min(32, cpus*4))"},
 	{"top", true, "rows in the console table, 0 = none (default 100)"},
 	{"max-rows", true, "cap machine-envelope results at N rows, 0 = unlimited (smallest rows dropped first)"},
+	{"files-top", true, "include the N largest files in the envelope, 0 = off (same traversal, O(N) memory)"},
 	{"timeout", true, "stop scanning after a duration like 90s or 10m (partial results kept)"},
 	{"csv", true, "write CSV report ('-' = stdout; single root, without --out-dir)"},
 	{"json", true, "write JSON report ('-' = stdout; single root, without --out-dir)"},
@@ -383,6 +385,12 @@ func setValue(o *Options, name, value string) error {
 			return fmt.Errorf("invalid --max-rows %q: want an integer >= 0", value)
 		}
 		o.MaxRows = n
+	case "files-top":
+		n, err := strconv.Atoi(value)
+		if err != nil || n < 0 {
+			return fmt.Errorf("invalid --files-top %q: want an integer >= 0", value)
+		}
+		o.FilesTop = n
 	case "timeout":
 		d, err := time.ParseDuration(value)
 		if err != nil || d <= 0 {

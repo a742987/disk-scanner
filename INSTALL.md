@@ -108,6 +108,51 @@ too if a Go ≥ 1.27.4 toolchain is present.)
 Verify: `disk-scanner --version` prints `disk-scanner v<tag> (commit …)`.
 If you built from this checkout instead, it prints `dev` — fine.
 
+### Offline package (air-gapped, FR-15)
+
+Every release also publishes three self-contained ZIPs:
+
+```
+disk-scanner-latest_offline_windows.zip   # both arch binaries, install.ps1,
+                                          # install-offline.ps1, scan-as-admin.bat
+disk-scanner-latest_offline_linux.zip     # both arch binaries, install.sh,
+                                          # install-offline.sh
+disk-scanner-latest_offline_darwin.zip    # same layout as linux
+```
+
+Each ZIP also contains `SKILL.md`, `agent-manifest.json`,
+`checksums_sha256.txt`, and `OFFLINE-README.txt`. Unzip it on the offline
+host and run exactly one command:
+
+```powershell
+.\install-offline.ps1          # Windows
+```
+
+```sh
+sh install-offline.sh          # Linux / macOS
+```
+
+The offline installer uses **only local files**: it verifies the matching
+binary against the bundled `checksums_sha256.txt`, copies it to the user
+bin directory, runs `disk-scanner setup` (falling back to `--agent none`
+when no harness exists), and finishes with `setup --check --json`. No
+network, no admin, no prompts. The bundled manifest/checksums are the
+pre-ZIP BASE snapshot; the final release manifest additionally covers the
+ZIPs themselves.
+
+The compatibility corpus is published separately as
+`disk-scanner-latest_compat_corpus.zip` (reference parsers + historical
+goldens; see `compat/README.md`).
+
+### Unsigned binary and SmartScreen (R-18 temporary stance)
+
+The executable is **not code-signed** in this release. Windows SmartScreen
+or an AV product may block the first launch. Have the **user** inspect the
+file and choose “More info → Run anyway”, or download-then-Unblock via
+Properties. Agents must not bypass AV/SmartScreen programmatically. Signing
+or attestation is a separate trust-chain decision tracked for v2.0.0; the
+sha256 manifest covers transfer integrity only, not repository provenance.
+
 ### Environment matrix (degradation, not promises)
 
 Each cell names the situation, what you will observe, the degradation to
@@ -246,6 +291,11 @@ disk-scanner <ROOT> --report - --timeout 5m --allow-non-admin --max-rows 800
 - `--max-rows 800` → caps the machine envelope at the canonical context
   budget (≈229 KB worst case with hints); set `0` to disable. Truncation is
   reported as `results_truncated: true`; the smallest rows are dropped.
+- `--files-top 20` → adds `largest_files[]` (`{bytes,path}`, bytes desc) for
+  “largest file / pagefile / hiberfil” questions. Off by default; the list
+  is maintained during the same traversal with O(N) memory — there is no
+  second walk. Adding it to the canonical scan is optional (payload grows
+  with N × ~100 B).
 
 Stream rules:
 
@@ -299,32 +349,126 @@ same fields with the same types (enforced by CI).
   "disk_total_bytes": 256060514304,
   "catalog_version": "2026-12-09.1",
   "agent_notes": ["threshold_above_free_space"],
-  "results_truncated": false
+  "results_truncated": false,
+  "reclaimable": {
+    "package-cache": 4294967296
+  },
+  "largest_files": [
+    { "bytes": 17179869184, "path": "C:\\hiberfil.sys" },
+    { "bytes": 8589934592, "path": "C:\\pagefile.sys" }
+  ]
 }
 ```
 
-| Field | Contract |
-|-------|----------|
-| `schema_version` | always `2`; additive fields never bump it |
-| `tool`, `version` | program identity and build stamp (`dev` locally) |
-| `root` | display form of the scanned root |
-| `threshold_bytes` | folders below it are absent by design |
-| `workers` | resolved worker count |
-| `complete` | `true` only if the whole tree was walked |
-| `status` | `ok` \| `timeout` \| `interrupted` \| `failed` |
-| `error` | present when `status != "ok"` |
-| `elapsed_seconds` | wall clock, one decimal |
-| `stats` | `dirs_seen`, `dirs_scanned`, `files_seen`, `inaccessible`, `hinted_bytes` |
-| `stats.hinted_bytes` | bytes of result rows matched by the catalog, outermost hit wins; always present while the catalog is embedded (`0` = no matches) |
-| `results` | legacy rows (`bytes`, `human_size`, `files`, `inaccessible_entries`, `path`) plus envelope-only `hint_key`, `category`, `advice`; sorted bytes desc, path asc tie-break |
-| `access_errors` | path/error rows, capped at 100 |
-| `access_errors_total` | true count; trust this over the capped list |
-| `access_errors_truncated` | `true` when the inline list was capped |
-| `disk_free_bytes` | `lpFreeBytesAvailableToCaller` (POSIX `f_bavail × f_frsize`); omitted if the query failed |
-| `disk_total_bytes` | `lpTotalNumberOfBytes` (POSIX `f_blocks × f_frsize`); omitted if the query failed |
-| `catalog_version` | interpretation-data version |
-| `agent_notes` | closed enum: `results_empty`, `coverage_gap_elevation`, `threshold_above_free_space`, `cloud_root_present`; empty is omitted |
-| `results_truncated` | present and `true` only when `--max-rows` cut the list |
+<!-- BEGIN GENERATED: machine-contract (run scripts/gen-docs.py; do not edit) -->
+
+#### Envelope top-level fields
+
+| # | Field | Type | Condition |
+|---:|---|---|---|
+| 1 | `schema_version` | `int64` | always 2 (additive evolution never bumps it) |
+| 2 | `tool` | `string` | always |
+| 3 | `version` | `string` | always (build stamp; dev for local builds) |
+| 4 | `root` | `string` | always |
+| 5 | `threshold_bytes` | `int64` | always |
+| 6 | `workers` | `int64` | always |
+| 7 | `complete` | `bool` | true only when the whole tree was walked; timeout/interrupt keep finalized folders only |
+| 8 | `status` | `string` | ok\|timeout\|interrupted\|failed |
+| 9 | `error` | `string` | present when status != ok |
+| 10 | `elapsed_seconds` | `float64` | wall clock, one decimal |
+| 11 | `stats` | `object` | dirs_seen/dirs_scanned/files_seen/inaccessible/hinted_bytes; files counts hard links per entry |
+| 12 | `results` | `array<object>` | always (may be []); bytes desc, path asc tie-break; envelope rows add the interpretation tail |
+| 13 | `access_errors` | `array<object>` | capped at 100; access_errors_total holds the true count |
+| 14 | `access_errors_total` | `int64` | true count, even when the inline list is capped |
+| 15 | `access_errors_truncated` | `bool` | true when the inline list was capped |
+| 16 | `disk_free_bytes` | `int64` | lpFreeBytesAvailableToCaller / f_bavail*f_frsize; omitted when the query fails |
+| 17 | `disk_total_bytes` | `int64` | lpTotalNumberOfBytes / f_blocks*f_frsize; omitted when the query fails |
+| 18 | `catalog_version` | `string` | always in builds with the embedded catalog |
+| 19 | `agent_notes` | `array<string>` | omitted when empty; closed enum: results_empty\|coverage_gap_elevation\|threshold_above_free_space\|cloud_root_present; informational only |
+| 20 | `results_truncated` | `bool` | present only when --max-rows cut the list; complete keeps its meaning |
+| 21 | `reclaimable` | `object<string,int64>` | omitted when no commonly-removed rows exist; category -> estimated bytes (outermost hit wins; an estimate, not a deletion promise) |
+| 22 | `largest_files` | `array<object>` | omitted unless --files-top N > 0; bytes desc, path asc tie-break; same traversal, hard links per entry |
+
+#### `stats` fields
+
+| # | Field | Type | Condition |
+|---:|---|---|---|
+| 1 | `dirs_seen` | `int64` | directories discovered (root included) |
+| 2 | `dirs_scanned` | `int64` | directories whose own entries were read |
+| 3 | `files_seen` | `int64` | regular files counted; hard links per entry |
+| 4 | `inaccessible` | `int64` | entries that could not be examined |
+| 5 | `hinted_bytes` | `int64` | always while the catalog is embedded; outermost catalog hit bytes; 0 = zero matches |
+
+#### Envelope-only `results[]` fields
+
+| # | Field | Type | Condition |
+|---:|---|---|---|
+| 6 | `hint_key` | `string` | envelope rows only; omitted when no rule matches |
+| 7 | `category` | `string` | envelope rows only; omitted when no rule matches |
+| 8 | `advice` | `string` | envelope rows only: commonly-removed\|investigate\|leave-alone |
+
+#### `largest_files[]` fields
+
+| # | Field | Type | Condition |
+|---:|---|---|---|
+| 1 | `bytes` | `int64` | file size in bytes |
+| 2 | `path` | `string` | display path; no extended-length prefix |
+
+#### `disks --json` top-level fields
+
+| # | Field | Type | Condition |
+|---:|---|---|---|
+| 1 | `schema_version` | `int64` | always 1 (independent subcommand axis) |
+| 2 | `tool` | `string` | always |
+| 3 | `version` | `string` | always |
+| 4 | `volumes` | `array<object>` | always (may be []) |
+
+#### `disks --json` volume fields
+
+| # | Field | Type | Condition |
+|---:|---|---|---|
+| 1 | `path` | `string` | always; display form, never contains the \\?\ prefix |
+| 2 | `type` | `string` | always: fixed\|removable\|network\|other |
+| 3 | `total_bytes` | `int64` | omitted when this volume's space query failed |
+| 4 | `free_bytes` | `int64` | omitted when this volume's space query failed |
+| 5 | `needs_elevation` | `bool` | always; true when a full scan of this fixed volume needs an elevated token |
+| 6 | `error` | `string` | present when this volume could not be queried (other volumes unaffected) |
+
+#### `setup --check --json` top-level fields
+
+| # | Field | Type | Condition |
+|---:|---|---|---|
+| 1 | `schema_version` | `int64` | always 1 (independent subcommand axis) |
+| 2 | `tool` | `string` | always |
+| 3 | `version` | `string` | always |
+| 4 | `all_ok` | `bool` | exit 0 iff true; skip counts as green |
+| 5 | `checks` | `array<object>` | always: binary, envelope, skill |
+| 6 | `environment` | `object` | always; appended after checks, informational (never changes all_ok) |
+
+#### `setup --check --json` check entry fields
+
+| # | Field | Type | Condition |
+|---:|---|---|---|
+| 1 | `name` | `string` | always |
+| 2 | `status` | `string` | always: ok\|fail\|skip |
+| 3 | `detail` | `string` | always |
+
+#### `setup --check --json` environment fields
+
+| # | Field | Type | Condition |
+|---:|---|---|---|
+| 1 | `is_admin` | `bool` | always (bool); false means full-drive scans will miss system folders |
+| 2 | `has_console` | `bool` | always (bool) |
+| 3 | `headless` | `bool` | always (bool): no console OR DISK_SCANNER_NONINTERACTIVE in 1\|true\|yes\|on |
+| 4 | `long_path_policy` | `string` | always: enabled\|disabled\|unknown\|n/a |
+| 5 | `harness` | `object` | always; checkEntry vocabulary (name=harness) |
+| 6 | `skills_root` | `string` | always; empty when no harness was detected |
+| 7 | `bin_dir` | `string` | always |
+| 8 | `bin_dir_writable` | `object` | always; checkEntry vocabulary |
+| 9 | `bin_dir_on_path` | `object` | always; checkEntry vocabulary |
+| 10 | `admin_remedy` | `string` | present only when not elevated; one-sentence remedy to relay |
+
+<!-- END GENERATED: machine-contract -->
 
 Notes:
 
@@ -407,18 +551,22 @@ disk-scanner is the eyes; you are the hands — and the hands need consent.
 4. `agent_notes`: `results_empty` → the threshold was too high, lower
    `--min-size`; `results_truncated` → raise the threshold/narrow the root,
    do not silently report a partial list as complete.
-5. Cloud placeholders (`cloud_root_present`) are skipped by design; say so,
+5. `reclaimable` is an estimate by category (bytes of outermost
+   `commonly-removed` rows). Say “about”, never promise the number; mention
+   the leave-alone items that stay untouched, and still ask per candidate.
+6. Cloud placeholders (`cloud_root_present`) are skipped by design; say so,
    point to the provider's “free up space” control, and never claim “the
    cloud uses no disk”.
-6. Access-error paths are the OS's; report counts unless the user asks.
-7. Do not dump whole reports into chat when paths contain personal data.
+7. Access-error paths are the OS's; report counts unless the user asks.
+8. Do not dump whole reports into chat when paths contain personal data.
 
 ## 9. Quick reference
 
 ```
 disk-scanner <ROOT...> [--min-size 1GB] [--top 100] [--max-rows 800]
-             [--report -] [--json -] [--timeout 5m] [--allow-non-admin]
-             [--all-drives] [--out-dir DIR] [--include-root] [--verbose] [--elevate]
+             [--files-top 20] [--report -] [--json -] [--timeout 5m]
+             [--allow-non-admin] [--all-drives] [--out-dir DIR]
+             [--include-root] [--verbose] [--elevate]
 
 disk-scanner setup [--agent auto|claude|none] [--skill-dir DIR]
              [--check [--json]] [--print-bin-dir]

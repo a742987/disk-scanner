@@ -96,6 +96,7 @@ disk-scanner [ROOT...] [OPTIONS]
 | `--workers N\|auto` | goroutines de escaneo por raíz | `auto` = min(32, cores×4) |
 | `--top N` | filas de la tabla de consola (`0` = ninguna) | `100` |
 | `--max-rows N` | máximo de filas del sobre JSON de máquina (`0` = ilimitado; se recortan las más pequeñas) | `0` |
+| `--files-top N` | incluir los N archivos más grandes en el sobre JSON de máquina (`0` = desactivado; mismo recorrido, memoria O(N)) | `0` |
 | `--csv / --json / --access-log PATH` | escribe informes (raíz única; `-` = stdout, tabla omitida) | desactivado |
 | `--report PATH\|-` | sobre JSON v2 para máquinas — **IA: lee INSTALL.md** | desactivado |
 | `--timeout DUR` | detiene el escaneo tras `90s`/`10m`; resultados parciales se conservan | desactivado |

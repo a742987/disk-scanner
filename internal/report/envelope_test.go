@@ -22,6 +22,9 @@ func envelopeOutcome() *scanner.Outcome {
 		AccessErrors: []scanner.AccessError{
 			{Path: `C:\secret`, Err: "[WinError 5] Access is denied"},
 		},
+		LargestFiles: []scanner.FileEntry{
+			{Path: `C:\Users\me\big.bin`, Bytes: 4096},
+		},
 		Stats:   scanner.Stats{DirsSeen: 10, DirsScanned: 9, FilesSeen: 42, Inaccessible: 1, CloudPlaceholders: 2},
 		Elapsed: 1234 * time.Millisecond,
 	}
@@ -78,7 +81,7 @@ func TestEnvelopeSchemaBytes(t *testing.T) {
 		"complete", "status", "elapsed_seconds", "stats", "results",
 		"access_errors", "access_errors_total", "access_errors_truncated",
 		"disk_free_bytes", "disk_total_bytes", "catalog_version",
-		"agent_notes", "results_truncated",
+		"agent_notes", "results_truncated", "reclaimable", "largest_files",
 	}
 	if got := objectKeys(t, buf.Bytes()); !equalStrings(got, wantTop) {
 		t.Errorf("top-level key order:\n got %v\nwant %v", got, wantTop)
@@ -126,10 +129,25 @@ func TestEnvelopeSchemaBytes(t *testing.T) {
 		"\"advice\": \"commonly-removed\"",
 		"\"results_truncated\": true",
 		"\"agent_notes\": [",
+		"\"reclaimable\": {",
+		"\"package-cache\": 5010",
+		"\"largest_files\": [",
+		"\"path\": \"C:\\\\Users\\\\me\\\\big.bin\"",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in:\n%s", want, out)
 		}
+	}
+	var rawTop map[string]json.RawMessage
+	if err := json.Unmarshal(buf.Bytes(), &rawTop); err != nil {
+		t.Fatal(err)
+	}
+	var largest []json.RawMessage
+	if err := json.Unmarshal(rawTop["largest_files"], &largest); err != nil || len(largest) != 1 {
+		t.Fatalf("largest_files: %v (%d rows)", err, len(largest))
+	}
+	if got := objectKeys(t, largest[0]); !equalStrings(got, []string{"bytes", "path"}) {
+		t.Errorf("largest_files row keys = %v", got)
 	}
 	if !strings.Contains(out, "\""+NoteThresholdAboveFreeSpace+"\"") ||
 		!strings.Contains(out, "\""+NoteCoverageGapElevation+"\"") ||
@@ -246,6 +264,39 @@ func TestCanonicalPayloadBudget(t *testing.T) {
 		t.Fatalf("canonical envelope = %d bytes, over the 262144 B context budget", buf.Len())
 	}
 	t.Logf("canonical envelope: %d rows, %d bytes", len(env.Results), buf.Len())
+}
+
+func TestReclaimableUsesFullResultsWhenTruncated(t *testing.T) {
+	o := &scanner.Outcome{Results: []scanner.Result{
+		{Path: `C:\Users\me\AppData\Local\pip\Cache`, Bytes: 300},
+		{Path: `C:\Windows\Temp`, Bytes: 200},
+		{Path: `C:\Users\me\Downloads`, Bytes: 100},
+	}}
+	p := envelopeParams()
+	p.MaxRows = 1
+	env := MakeEnvelope(p, StatusOK, "", o)
+	if len(env.Results) != 1 || !env.ResultsTruncated {
+		t.Fatalf("truncation = %d/%v", len(env.Results), env.ResultsTruncated)
+	}
+	if env.Reclaimable["package-cache"] != 300 || env.Reclaimable["temp"] != 200 {
+		t.Errorf("reclaimable must cover the full result set, got %v", env.Reclaimable)
+	}
+	if _, ok := env.Reclaimable["downloads"]; ok {
+		t.Error("investigate rows must not be reclaimable")
+	}
+}
+
+func TestLargestFilesOmittedByDefault(t *testing.T) {
+	env := MakeEnvelope(envelopeParams(), StatusOK, "", &scanner.Outcome{
+		Results: []scanner.Result{{Path: `C:\a`, Bytes: 1}},
+	})
+	var buf bytes.Buffer
+	if err := EnvelopeWriter(&buf, env); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(buf.String(), "largest_files") {
+		t.Errorf("largest_files must be omitted without --files-top:\n%s", buf.String())
+	}
 }
 
 func TestNoDiskSpaceKeysWhenUnknown(t *testing.T) {

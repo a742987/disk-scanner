@@ -89,6 +89,7 @@ disk-scanner [ROOT...] [OPTIONS]
 | `--workers N\|auto` | 每個根目錄的掃描 goroutine 數 | `auto` = min(32, cores×4) |
 | `--top N` | 主控台表格的列數(`0` = 不顯示) | `100` |
 | `--max-rows N` | 機器 JSON 信封的最大列數（`0` = 不限；從最小的列開始截斷） | `0` |
+| `--files-top N` | 機器 JSON 信封中列出最大的 N 個檔案（`0` = 關閉；同一次走訪，O(N) 記憶體） | `0` |
 | `--csv / --json / --access-log PATH` | 輸出報表(僅限單一根目錄;`-` = 標準輸出,此時省略表格) | 關閉 |
 | `--report PATH\|-` | v2 機器 JSON 信封——**AI 代理請讀 INSTALL.md** | 關閉 |
 | `--timeout DUR` | `90s`/`10m` 後停止掃描;保留部分結果 | 關閉 |

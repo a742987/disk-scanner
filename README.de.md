@@ -96,6 +96,7 @@ disk-scanner [ROOT...] [OPTIONS]
 | `--workers N\|auto` | Scanner-Goroutines pro Wurzelverzeichnis | `auto` = min(32, cores×4) |
 | `--top N` | Zeilen in der Konsolentabelle (`0` = keine) | `100` |
 | `--max-rows N` | maximale Zeilen im Maschinen-JSON-Umschlag (`0` = unbegrenzt; kleinste zuerst) | `0` |
+| `--files-top N` | die N größten Dateien in den Maschinen-JSON-Umschlag aufnehmen (`0` = aus; gleicher Durchlauf, O(N) Speicher) | `0` |
 | `--csv / --json / --access-log PATH` | Berichte schreiben (einzelnes Wurzelverzeichnis; `-` = stdout, Tabelle entfällt) | aus |
 | `--report PATH\|-` | v2-Maschinen-JSON-Umschlag — **KI-Agenten: INSTALL.md lesen** | aus |
 | `--timeout DUR` | Scan nach `90s`/`10m` stoppen; Teilergebnisse bleiben | aus |

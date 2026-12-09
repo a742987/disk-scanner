@@ -175,6 +175,57 @@ func HintedBytes(rows []Row) int64 {
 	return total
 }
 
+// Reclaimable aggregates bytes by category for advice=commonly-removed rows.
+// Like HintedBytes, the OUTERMOST commonly-removed match wins: deleting a
+// cache tree and its nested cache twice is not additive. Rows whose advice
+// is investigate/leave-alone never contribute, and they do not suppress a
+// deletable child either. The returned map is nil when nothing qualifies.
+func Reclaimable(rows []Row) map[string]int64 {
+	c := load()
+	ci := runtime.GOOS == "windows"
+	type matchedRow struct {
+		segments []string
+		category string
+		bytes    int64
+	}
+	var matched []matchedRow
+	hinted := map[string]bool{}
+	for _, row := range rows {
+		segs := splitPath(row.Path)
+		var rule Rule
+		hit := false
+		for i := range c.rules {
+			if matchSuffix(c.rules[i].segments, segs, ci) {
+				rule = c.rules[i].Rule
+				hit = true
+				break
+			}
+		}
+		if !hit || rule.Advice != AdviceCommonlyRemoved {
+			continue
+		}
+		matched = append(matched, matchedRow{segments: segs, category: rule.Category, bytes: row.Bytes})
+		hinted[segmentKey(segs, ci)] = true
+	}
+	if len(matched) == 0 {
+		return nil
+	}
+	out := map[string]int64{}
+	for _, m := range matched {
+		outermost := true
+		for k := 1; k < len(m.segments); k++ {
+			if hinted[segmentKey(m.segments[:k], ci)] {
+				outermost = false
+				break
+			}
+		}
+		if outermost {
+			out[m.category] += m.bytes
+		}
+	}
+	return out
+}
+
 func segmentKey(segs []string, ci bool) string {
 	if !ci {
 		return strings.Join(segs, "/")

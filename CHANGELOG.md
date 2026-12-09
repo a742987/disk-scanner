@@ -4,6 +4,61 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project uses
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.0] - 2026-12-09
+
+v1.4.0 — journey closure and delivery hardening. Additive; all v1.3/v1.2
+envelope readers must keep working (FR-19 gate).
+
+### Added
+
+- Envelope `reclaimable`: `{category: bytes}` for `advice=commonly-removed`
+  rows, outermost hit wins (nested caches are not double-counted). It is an
+  estimate, never a deletion promise; `leave-alone` items stay untouched.
+  Omitted when no such rows exist.
+- `--files-top N` (default 0 = off) + envelope `largest_files[]`
+  (`{bytes,path}`, bytes desc, path asc tie-break). The bounded heap is
+  maintained in the SAME traversal (O(N) memory, no second walk); hard
+  links remain per-entry like `files`. Measured v1.4 binary delta at the
+  time of writing: +16,896 B on windows/amd64 (FR-17 tax gate ≤60 KB;
+  total 3,713,024 B, still under the 3,874,304 B v1.3 landing budget).
+- Offline ZIP families (`disk-scanner-latest_offline_{windows,linux,darwin}.zip`)
+  with both arch binaries, the platform installer, `install-offline.ps1` /
+  `install-offline.sh`, SKILL.md, the BASE manifest/checksums, and a README.
+  The offline installer verifies local bytes, installs under the user bin
+  dir, runs setup, and ends with `setup --check --json` — one command, zero
+  network. New `scripts/make-zips.py` builds deterministic ZIPs;
+  `scripts/gen-manifest.sh` gains an `INCLUDE_OFFLINE` two-pass mode and
+  appends `offline`/`corpus` sections (tail-only) for the final manifest.
+- Compatibility corpus asset `disk-scanner-latest_compat_corpus.zip`
+  (reference parsers, historical goldens, generated CORPUS-MANIFEST.json);
+  packaged by the same generator and covered by the bidirectional dist
+  assertion.
+- CI/release: offline acceptance fixture (build ZIPs → extract → verify →
+  install with the offline installer), corpus content assertions, Python
+  tooling compile check, and a dedicated offline gate in release.yml.
+- R-20: INSTALL.md's machine-contract tables are now generated from
+  `schema --json` by `scripts/gen-docs.py` between fixed markers; `--check`
+  runs in the docs gate and fails on drift. Manual edits inside the block
+  are rejected by CI.
+- `--files-top` is documented in all ten READMEs; `reclaimable` /
+  `largest_files` are in INSTALL, SKILL and the schema registry. Q9's
+  scenario now exercises the file-level answer.
+
+### Changed
+
+- INSTALL documents the offline package, the corpus asset, and the unsigned
+  binary/SmartScreen stance (R-18 temporary position: no signing, user
+  Unblock guidance, quarterly interception drill).
+- FR-13 environment matrix: weak-net, no-curl/no-PS and container cells
+  have fixture coverage; av-smartscreen and WSL remain quarterly **manual**
+  drills (never claimed as CI-green).
+
+### Not yet included (tracked for v2.x / later v1.4 work)
+
+- R-18 final signing/attestation decision (due v2.0.0), FR-16 `skills emit`,
+  POSIX parity. R-20 generation is implemented for the INSTALL contract
+  tables; translated README prose stays hand-maintained as designed.
+
 ## [1.3.0] - 2026-12-09
 
 v1.3.0 — interpretation and self-description. Every legacy schema stays

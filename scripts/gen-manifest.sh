@@ -16,7 +16,10 @@ BASE="${3:?usage: gen-manifest.sh DIST VERSION BASE}"
 cd "$DIST"
 
 TARGETS="windows/amd64 windows/arm64 linux/amd64 linux/arm64 darwin/amd64 darwin/arm64"
-FIXED="SKILL.md install.sh install.ps1 scan-as-admin.bat"
+FIXED="SKILL.md install.sh install.ps1 scan-as-admin.bat install-offline.sh install-offline.ps1"
+INCLUDE_OFFLINE="${INCLUDE_OFFLINE:-0}"
+OFFLINE_ZIPS="disk-scanner-latest_offline_windows.zip disk-scanner-latest_offline_linux.zip disk-scanner-latest_offline_darwin.zip"
+CORPUS_ZIP="disk-scanner-latest_compat_corpus.zip"
 
 expected=""
 for target in $TARGETS; do
@@ -26,6 +29,9 @@ for target in $TARGETS; do
     expected="$expected disk-scanner-latest_${os}_${arch}${ext}"
 done
 for f in $FIXED; do expected="$expected $f"; done
+if [ "$INCLUDE_OFFLINE" = 1 ]; then
+    for f in $OFFLINE_ZIPS $CORPUS_ZIP; do expected="$expected $f"; done
+fi
 expected="$(printf '%s\n' $expected | LC_ALL=C sort)"
 
 actual="$(find . -maxdepth 1 -type f ! -name agent-manifest.json ! -name checksums_sha256.txt |
@@ -69,7 +75,22 @@ RUNNER_IMAGE="${RUNNER_IMAGE:-local}"
         printf '    "%s": {"sha256": "%s", "size_bytes": %s}' "$f" "$(sha "$f")" "$(size "$f")"
     done
     printf '\n  },\n'
-    printf '  "build": {"go_version": "%s", "runner": "%s"}\n' "$GO_VERSION" "$RUNNER_IMAGE"
+    printf '  "build": {"go_version": "%s", "runner": "%s"}' "$GO_VERSION" "$RUNNER_IMAGE"
+    if [ "$INCLUDE_OFFLINE" = 1 ]; then
+        printf ',\n  "offline": {\n'
+        first=1
+        for fam in windows linux darwin; do
+            name="disk-scanner-latest_offline_${fam}.zip"
+            [ "$first" = 1 ] && first=0 || printf ',\n'
+            printf '    "%s": {"file": "%s", "url": "%s/%s", "sha256": "%s", "size_bytes": %s}' \
+                "$fam" "$name" "$BASE" "$name" "$(sha "$name")" "$(size "$name")"
+        done
+        printf '\n  },\n'
+        printf '  "corpus": {"file": "%s", "url": "%s/%s", "sha256": "%s", "size_bytes": %s}\n' \
+            "$CORPUS_ZIP" "$BASE" "$CORPUS_ZIP" "$(sha "$CORPUS_ZIP")" "$(size "$CORPUS_ZIP")"
+    else
+        printf '\n'
+    fi
     printf '}\n'
 } > agent-manifest.json
 

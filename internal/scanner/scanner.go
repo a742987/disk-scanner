@@ -63,6 +63,9 @@ type Options struct {
 	MinSize     int64 // include folders with total size >= MinSize
 	Workers     int   // >= 1; see DefaultWorkers
 	IncludeRoot bool  // emit the root itself when it meets MinSize
+	// FilesTop, when > 0, additionally tracks the N largest regular files
+	// in the SAME traversal (bounded heap, O(N) memory; never a second walk).
+	FilesTop int
 	// OnProgress, when set, is called from a background goroutine every
 	// ProgressEvery (default 1s) with a stats snapshot. Callbacks are
 	// serialized and stop once Run returns.
@@ -75,6 +78,7 @@ type Outcome struct {
 	Root         string // display form of the scanned root
 	Results      []Result
 	AccessErrors []AccessError
+	LargestFiles []FileEntry // only when Options.FilesTop > 0
 	Stats        Stats
 	Elapsed      time.Duration
 }
@@ -121,6 +125,7 @@ type scan struct {
 
 	results []Result
 	access  []AccessError
+	largest fileHeap // only used when opts.FilesTop > 0
 	stats   Stats
 
 	stopReport chan struct{}
@@ -190,6 +195,7 @@ func Run(ctx context.Context, root string, opts Options) (*Outcome, error) {
 		Root:         pathx.Display(normalized),
 		Results:      s.results,
 		AccessErrors: s.access,
+		LargestFiles: sortedFileEntries(s.largest),
 		Stats:        s.stats,
 		Elapsed:      time.Since(started),
 	}
@@ -236,6 +242,7 @@ func (s *scan) process(ctx context.Context, j job) {
 	var own, files, denied, cloud int64
 	var children []string
 	var errs []AccessError
+	var local fileHeap // per-directory top-N candidates, merged under the lock
 
 	if ctx.Err() == nil {
 		entries, readErr := readDir(j.path)
@@ -245,8 +252,15 @@ func (s *scan) process(ctx context.Context, j job) {
 			case pathx.KindDir:
 				children = append(children, pathx.Join(j.path, e.Name()))
 			case pathx.KindFile:
-				own += fi.Size()
+				size := fi.Size()
+				own += size
 				files++
+				if s.opts.FilesTop > 0 {
+					addFile(&local, s.opts.FilesTop, FileEntry{
+						Path:  pathx.Display(pathx.Join(j.path, e.Name())),
+						Bytes: size,
+					})
+				}
 			case pathx.KindSkip:
 				if kerr != nil {
 					denied++
@@ -291,6 +305,9 @@ func (s *scan) process(ctx context.Context, j job) {
 	n.files += files
 	n.denied += denied
 	n.pending += int32(nAdded)
+	for _, f := range local {
+		addFile(&s.largest, s.opts.FilesTop, f)
+	}
 	s.stats.DirsScanned++
 	s.stats.FilesSeen += files
 	s.stats.Inaccessible += denied

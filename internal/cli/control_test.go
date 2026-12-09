@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -26,6 +27,50 @@ func TestParseMaxRows(t *testing.T) {
 		if _, _, err := Parse(bad); err == nil {
 			t.Errorf("Parse(%v): want error", bad)
 		}
+	}
+}
+
+func TestParseFilesTop(t *testing.T) {
+	_, o, err := Parse([]string{"--files-top", "20"})
+	if err != nil || o.FilesTop != 20 {
+		t.Fatalf("files-top parse: %v %+v", err, o)
+	}
+	if _, o, _ := Parse(nil); o.FilesTop != 0 {
+		t.Errorf("default files-top = %d, want 0 (off)", o.FilesTop)
+	}
+	for _, bad := range [][]string{{"--files-top", "-1"}, {"--files-top", "x"}, {"--files-top"}} {
+		if _, _, err := Parse(bad); err == nil {
+			t.Errorf("Parse(%v): want error", bad)
+		}
+	}
+}
+
+func TestFilesTopIntegration(t *testing.T) {
+	stubAdmin(t, true)
+	tree := t.TempDir()
+	for i, size := range []int{100, 500, 300} {
+		name := filepath.Join(tree, fmt.Sprintf("f%d.bin", i))
+		if err := os.WriteFile(name, make([]byte, size), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var stdout, stderr bytes.Buffer
+	code := Run([]string{tree, "--min-size", "1B", "--workers", "1", "--files-top", "2", "--report", "-"}, &stdout, &stderr)
+	if code != ExitOK {
+		t.Fatalf("exit = %d, stderr %s", code, stderr.String())
+	}
+	var env map[string]any
+	if err := json.Unmarshal(stdout.Bytes(), &env); err != nil {
+		t.Fatal(err)
+	}
+	files, ok := env["largest_files"].([]any)
+	if !ok || len(files) != 2 {
+		t.Fatalf("largest_files = %v", env["largest_files"])
+	}
+	first := files[0].(map[string]any)
+	second := files[1].(map[string]any)
+	if first["bytes"] != float64(500) || second["bytes"] != float64(300) {
+		t.Errorf("largest_files order = %v", files)
 	}
 }
 
@@ -184,10 +229,11 @@ func TestSchemaJSON(t *testing.T) {
 		Root: `C:\x`,
 		Results: []scanner.Result{
 			{Path: `C:\x\y`, Bytes: 10, Files: 1},
-			{Path: `C:\x\z`, Bytes: 5, Files: 1},
+			{Path: `C:\Users\me\AppData\Local\pip\Cache`, Bytes: 5, Files: 1},
 		},
-		Stats:   scanner.Stats{DirsSeen: 2, DirsScanned: 1, FilesSeen: 2, Inaccessible: 1, CloudPlaceholders: 1},
-		Elapsed: time.Second,
+		LargestFiles: []scanner.FileEntry{{Path: `C:\x\big.bin`, Bytes: 5}},
+		Stats:        scanner.Stats{DirsSeen: 2, DirsScanned: 1, FilesSeen: 2, Inaccessible: 1, CloudPlaceholders: 1},
+		Elapsed:      time.Second,
 	}
 	env := report.MakeEnvelope(p, report.StatusTimeout, "context deadline exceeded", &o)
 	var buf bytes.Buffer
@@ -240,6 +286,21 @@ func TestSchemaJSON(t *testing.T) {
 		for key := range row {
 			if !rowRegistered[key] {
 				t.Errorf("results[] key %q not registered in schema --json", key)
+			}
+		}
+	}
+	var largestRows []map[string]json.RawMessage
+	if err := json.Unmarshal(actual["largest_files"], &largestRows); err != nil {
+		t.Fatal(err)
+	}
+	largestRegistered := map[string]bool{}
+	for _, f := range envelope["largest_file_fields"].([]any) {
+		largestRegistered[f.(map[string]any)["name"].(string)] = true
+	}
+	for _, row := range largestRows {
+		for key := range row {
+			if !largestRegistered[key] {
+				t.Errorf("largest_files[] key %q not registered in schema --json", key)
 			}
 		}
 	}

@@ -47,10 +47,13 @@ jobs:
       - name: shell scripts parse
         run: |
           for f in scripts/*.sh compat/run.sh; do bash -n "$f"; done
-      - name: agent installer parses (pwsh)
+      - name: python tooling compiles
+        run: python3 -m py_compile scripts/make-zips.py scripts/gen-docs.py compat/parse.py
+      - name: agent installers parse (pwsh)
         shell: pwsh
         run: |
           $null = [ScriptBlock]::Create((Get-Content -Raw "scripts/install.ps1"))
+          $null = [ScriptBlock]::Create((Get-Content -Raw "scripts/install-offline.ps1"))
 
   test:
     name: Test (${{ matrix.os }}, go ${{ matrix.go }})
@@ -82,6 +85,7 @@ jobs:
         shell: pwsh
         run: |
           $null = [ScriptBlock]::Create((Get-Content -Raw "scripts/install.ps1"))
+          $null = [ScriptBlock]::Create((Get-Content -Raw "scripts/install-offline.ps1"))
 
   governance:
     name: Compatibility & governance gates
@@ -100,6 +104,8 @@ jobs:
         run: bash scripts/test-dist-tools.sh
       - name: Installer behavior fixture (fail-closed, retry, hash sandbox)
         run: bash scripts/test-installers.sh
+      - name: Offline package acceptance fixture (FR-15)
+        run: bash scripts/test-offline.sh
       - name: Old-parser compatibility gate (FR-19)
         run: bash compat/run.sh
       - name: Documentation anchors

@@ -9,11 +9,9 @@ You are using `disk-scanner`, a **read-only**, zero-dependency scanner that
 reports folders by total subtree size. It cannot modify or delete anything;
 the judgment and the deletion are yours — with the user's consent.
 
-Documentation funnel: **README.md** → **INSTALL.md** (bootstrap + `setup`,
-which installs *this very skill* from the binary's embedded copy) → this
-file. Verify the install with `disk-scanner setup --check --json` →
-`all_ok: true`; the same report's `environment` object tells you why a host
-may under-report (admin, console, long paths, harness, PATH).
+Docs: README.md → INSTALL.md (bootstrap + `setup`, which installs this
+embedded skill) → this file. Verify with `disk-scanner setup --check
+--json` (`all_ok: true`); its `environment` object explains host limits.
 
 ## 1. Locate or install
 
@@ -21,10 +19,9 @@ may under-report (admin, console, long paths, harness, PATH).
 disk-scanner --version        # already present?
 ```
 
-If missing, run the one-shot bootstrap from INSTALL.md §2 (`install.sh` /
-`install.ps1`, manifest-verified, non-admin, non-interactive). A
-present-but-unconfigured binary just needs `disk-scanner setup` (INSTALL.md
-§3). Do not `go install` from a scanned directory.
+If missing, run the INSTALL.md §2 bootstrap (manifest-verified, non-admin,
+non-interactive). A present but unconfigured binary needs
+`disk-scanner setup` (INSTALL.md §3).
 
 ## 2. Run the canonical agent command
 
@@ -37,6 +34,10 @@ Parse stdout as the v2 envelope. Variants:
 - **How much is left, no scan:** `disk-scanner disks --json` → per-volume
   `total_bytes` / `free_bytes`, with a per-volume timeout. Use it for
   “还剩多少地儿” and for before/after comparisons.
+- **Largest files:** add `--files-top 20` to get `largest_files[]`
+  (`{bytes,path}`, bytes desc; same traversal, off by default). Use it for
+  “最大的文件 / pagefile / hiberfil.sys” questions; directories alone cannot
+  name files.
 - Narrower hunt: add `--min-size 500MB`.
 - Whole machine (Windows): `disk-scanner --all-drives --out-dir auto
   --timeout 10m --allow-non-admin`, then read `scan_report.json` from the
@@ -67,6 +68,10 @@ Parse stdout as the v2 envelope. Variants:
   placeholders were skipped and counted). They never authorize an action.
 - `results_truncated: true` — the list itself was cut by `--max-rows`; the
   scan was still complete (`complete` keeps its meaning).
+- `reclaimable` — `{category: bytes}` over outermost `commonly-removed`
+  rows. It is an **estimate, not a promise** of freed bytes; quote the
+  leave-alone caveat and still ask per candidate. Omitted when empty.
+- `largest_files` — only with `--files-top N`; each entry is `{bytes,path}`.
 
 ## 4. Elevation
 
@@ -91,7 +96,10 @@ relaunch the session elevated if system folders matter.
    the **user** can drive (Settings → Storage Sense, Disk Cleanup, the app's
    own uninstaller, moving libraries through the app). You may prepare the
    exact clicks/commands for them.
-5. After cleanup, take `disks --json` again: report the **net change** as a
+5. “How much can I clean?” — sum `reclaimable` by category and say “about
+   X GB of caches/build outputs, estimate only”; explicitly list the
+   leave-alone items and remind the user that chat/mail/documents are data.
+6. After cleanup, take `disks --json` again: report the **net change** as a
    range, not a promise (“about 3–4 GB freed; system files and updates keep
    changing”). Never claim an exact “reclaimed” number.
 
@@ -114,10 +122,10 @@ relaunch the session elevated if system folders matter.
 When `Σ results` (or a folder) disagrees with “used space”, name the five
 factors explicitly: (1) system-protected areas (WinSxS, System Volume
 Information), (2) shadow copies / restore points, (3) root system files
-such as `pagefile.sys` / `hiberfil.sys` (files, not folders — this catalog
-does not fake them), (4) cloud placeholders (skipped by design, counted via
-`cloud_root_present`), (5) the below-threshold long tail. Some of these
-are invisible to a non-admin scan; say which.
+such as `pagefile.sys` / `hiberfil.sys` (use `--files-top` to list them;
+do not delete them yourself), (4) cloud placeholders (skipped by design,
+counted via `cloud_root_present`), (5) the below-threshold long tail. Some
+of these are invisible to a non-admin scan; say which.
 
 Outside the product's answer surface, say “this tool only answers X; Y needs
 Z” — do not improvise:

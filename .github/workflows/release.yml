@@ -53,6 +53,7 @@ jobs:
           cd dist
           cp ../skills/disk-scanner/SKILL.md SKILL.md
           cp ../scripts/install.sh ../scripts/install.ps1 ../scripts/scan-as-admin.bat .
+          cp ../scripts/install-offline.sh ../scripts/install-offline.ps1 .
           for target in windows/amd64 windows/arm64 linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
             os="${target%/*}"; arch="${target#*/}"
             ext=""; [ "$os" = windows ] && ext=".exe"
@@ -64,12 +65,21 @@ jobs:
           bash scripts/check-deps.sh
           bash scripts/check-size.sh
 
-      - name: Generate manifest + checksums (single source, FR-14)
+      - name: Generate BASE manifest (for offline ZIP contents)
         run: |
-          mkdir -p dist
-          bash scripts/gen-manifest.sh dist "$VERSION" "https://github.com/${GITHUB_REPOSITORY}/releases/latest/download"
+          INCLUDE_OFFLINE=0 bash scripts/gen-manifest.sh dist "$VERSION" "https://github.com/${GITHUB_REPOSITORY}/releases/latest/download"
+
+      - name: Build offline and corpus ZIPs (FR-15/19)
+        run: python3 scripts/make-zips.py dist "$VERSION"
+
+      - name: Generate FINAL manifest + checksums (single source, FR-14)
+        run: |
+          INCLUDE_OFFLINE=1 bash scripts/gen-manifest.sh dist "$VERSION" "https://github.com/${GITHUB_REPOSITORY}/releases/latest/download"
           bash scripts/check-dist.sh dist
           cat dist/agent-manifest.json
+
+      - name: Offline package acceptance fixture (FR-15)
+        run: bash scripts/test-offline.sh
 
       - name: Compatibility gate before publishing (FR-19)
         run: bash compat/run.sh "$PWD/dist/disk-scanner-latest_linux_amd64"

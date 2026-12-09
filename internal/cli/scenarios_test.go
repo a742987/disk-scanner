@@ -134,6 +134,7 @@ func schemaFieldNames() map[string]bool {
 	add(doc.Envelope.Fields)
 	add(doc.Envelope.StatsFields)
 	add(doc.Envelope.RowFields)
+	add(doc.Envelope.LargestFileFields)
 	add(doc.Disks.Fields)
 	add(doc.Disks.VolumeFields)
 	add(doc.SetupCheck.Fields)

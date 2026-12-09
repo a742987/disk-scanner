@@ -93,6 +93,29 @@ func TestMatchSuffixAndCase(t *testing.T) {
 	}
 }
 
+func TestReclaimableOutermostAndAdvice(t *testing.T) {
+	rows := []Row{
+		{Path: `C:\Windows\Temp`, Bytes: 100}, // temp, commonly-removed (outermost)
+		{Path: `C:\Windows\Temp\Users\me\AppData\Local\Google\Chrome\User Data\Default\Cache`, Bytes: 60}, // nested, suppressed
+		{Path: `C:\Users\me\AppData\Local\pip\Cache`, Bytes: 80},                                          // package-cache
+		{Path: `C:\Users\me\Downloads`, Bytes: 40},                                                        // investigate
+		{Path: `C:\Windows\WinSxS`, Bytes: 200},                                                           // leave-alone
+	}
+	got := Reclaimable(rows)
+	want := map[string]int64{"temp": 100, "package-cache": 80}
+	if len(got) != len(want) {
+		t.Fatalf("reclaimable = %v, want %v", got, want)
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("reclaimable[%s] = %d, want %d", k, got[k], v)
+		}
+	}
+	if Reclaimable([]Row{{Path: `C:\Users\me\Downloads`, Bytes: 1}}) != nil {
+		t.Error("investigate-only rows must yield no reclaimable map")
+	}
+}
+
 func TestHintedBytesOutermostWins(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("testdata", "catalog", "fixture_results.json"))
 	if err != nil {

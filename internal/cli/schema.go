@@ -42,6 +42,7 @@ type objectSchema struct {
 	StatsFields       []report.FieldInfo `json:"stats_fields,omitempty"`
 	RowFields         []report.FieldInfo `json:"row_fields,omitempty"`
 	RowDiff           []report.FieldInfo `json:"row_diff,omitempty"`
+	LargestFileFields []report.FieldInfo `json:"largest_file_fields,omitempty"`
 	VolumeFields      []report.FieldInfo `json:"volume_fields,omitempty"`
 	CheckFields       []report.FieldInfo `json:"check_fields,omitempty"`
 	EnvironmentFields []report.FieldInfo `json:"environment_fields,omitempty"`
@@ -119,11 +120,12 @@ func buildSchemaDoc() schemaDoc {
 		Tool:          toolName,
 		Version:       Version(),
 		Envelope: objectSchema{
-			SchemaVersion: 2,
-			Fields:        report.EnvelopeFields(),
-			StatsFields:   report.StatsFields(),
-			RowFields:     report.EnvelopeRowFields(),
-			RowDiff:       report.RowDiffFields(),
+			SchemaVersion:     2,
+			Fields:            report.EnvelopeFields(),
+			StatsFields:       report.StatsFields(),
+			RowFields:         report.EnvelopeRowFields(),
+			RowDiff:           report.RowDiffFields(),
+			LargestFileFields: report.LargestFileFields(),
 		},
 		Disks: objectSchema{
 			SchemaVersion: disksSchemaVersion,

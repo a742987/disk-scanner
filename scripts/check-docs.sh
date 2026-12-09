@@ -27,4 +27,7 @@ done
 [ -f docs/scenarios/scenarios.json ] || fail "missing docs/scenarios/scenarios.json"
 [ -f skills/disk-scanner/SKILL.md ] || fail "missing SKILL.md"
 
+PYTHON="${PYTHON:-python3}"
+"$PYTHON" scripts/gen-docs.py --check || fail "INSTALL.md generated contract is stale"
+
 echo "check-docs: OK (matrix anchors, bootstrap, trusted source, machine surface)"

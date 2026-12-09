@@ -69,6 +69,11 @@ type accessErrorRow struct {
 	Error string `json:"error"`
 }
 
+type largestFileRow struct {
+	Bytes int64  `json:"bytes"`
+	Path  string `json:"path"`
+}
+
 // envelopeRow is the legacy row plus the envelope-only interpretation tail.
 // CSV/JSON file rows remain exactly the five legacy fields.
 type envelopeRow struct {
@@ -110,6 +115,10 @@ type Envelope struct {
 	CatalogVersion   string   `json:"catalog_version,omitempty"`
 	AgentNotes       []string `json:"agent_notes,omitempty"`
 	ResultsTruncated bool     `json:"results_truncated,omitempty"`
+
+	// v1.4 additions, in PRD §6.1 order.
+	Reclaimable  map[string]int64 `json:"reclaimable,omitempty"`
+	LargestFiles []largestFileRow `json:"largest_files,omitempty"`
 }
 
 // MakeEnvelope builds the v2 view of one scan. o may be nil (failed root):
@@ -150,6 +159,15 @@ func MakeEnvelope(p EnvelopeParams, status, errText string, o *scanner.Outcome) 
 	if p.MaxRows > 0 && len(env.Results) > p.MaxRows {
 		env.Results = env.Results[:p.MaxRows]
 		env.ResultsTruncated = true
+	}
+	if rec := catalog.Reclaimable(catalogRows(o.Results)); len(rec) > 0 {
+		env.Reclaimable = rec
+	}
+	if len(o.LargestFiles) > 0 {
+		env.LargestFiles = make([]largestFileRow, len(o.LargestFiles))
+		for i, f := range o.LargestFiles {
+			env.LargestFiles[i] = largestFileRow{Bytes: f.Bytes, Path: f.Path}
+		}
 	}
 	env.AccessErrorsTotal = int64(len(o.AccessErrors))
 	for _, ae := range o.AccessErrors {

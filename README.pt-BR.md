@@ -96,6 +96,7 @@ disk-scanner [ROOT...] [OPTIONS]
 | `--workers N\|auto` | goroutines de escaneamento por raiz | `auto` = min(32, cores×4) |
 | `--top N` | linhas da tabela no console (`0` = nenhuma) | `100` |
 | `--max-rows N` | máximo de linhas do envelope JSON de máquina (`0` = ilimitado; as menores são cortadas primeiro) | `0` |
+| `--files-top N` | incluir os N maiores arquivos no envelope JSON de máquina (`0` = desativado; mesma varredura, memória O(N)) | `0` |
 | `--csv / --json / --access-log PATH` | grava relatórios (raiz única; `-` = stdout, tabela suprimida) | desativado |
 | `--report PATH\|-` | envelope JSON v2 para máquinas — **IA: leia INSTALL.md** | desativado |
 | `--timeout DUR` | interrompe a varredura após `90s`/`10m`; resultados parciais mantidos | desativado |

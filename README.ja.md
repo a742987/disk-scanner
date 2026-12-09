@@ -93,6 +93,7 @@ disk-scanner [ROOT...] [OPTIONS]
 | `--workers N\|auto` | ルートあたりのスキャン用 goroutine 数 | `auto` = min(32, cores×4) |
 | `--top N` | コンソール表の行数(`0` = 表示しない) | `100` |
 | `--max-rows N` | 機械向け JSON エンベロープの最大行数（`0` = 無制限、小さい行から切り捨て） | `0` |
+| `--files-top N` | 機械向け JSON エンベロープに最大 N 個のファイルを含める（`0` = オフ、同一走査、O(N) メモリ） | `0` |
 | `--csv / --json / --access-log PATH` | レポートを書き出す(単一ルートのみ;`-` = 標準出力、表は省略) | off |
 | `--report PATH\|-` | v2 機械向けJSONエンベロープ——**AIエージェントはINSTALL.mdへ** | off |
 | `--timeout DUR` | `90s`/`10m` でスキャン停止、部分結果は保持 | off |

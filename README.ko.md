@@ -91,6 +91,7 @@ disk-scanner [ROOT...] [OPTIONS]
 | `--workers N\|auto` | 루트당 스캔 goroutine 수 | `auto` = min(32, cores×4) |
 | `--top N` | 콘솔 표의 행 수(`0` = 없음) | `100` |
 | `--max-rows N` | 머신 JSON 엔벨로프의 최대 행 수(`0` = 무제한, 작은 행부터 잘림) | `0` |
+| `--files-top N` | 머신 JSON 엔벨로프에 가장 큰 파일 N개 포함(`0` = 끔, 동일 순회, O(N) 메모리) | `0` |
 | `--csv / --json / --access-log PATH` | 보고서 쓰기(단일 루트만;`-` = 표준 출력, 표 생략) | off |
 | `--report PATH\|-` | v2 기계 JSON 인벨로프 — **AI 에이전트는 INSTALL.md 참조** | off |
 | `--timeout DUR` | `90s`/`10m` 후 스캔 중단, 부분 결과 유지 | off |

@@ -60,7 +60,7 @@ for target in windows/amd64 windows/arm64 linux/amd64 linux/arm64 darwin/amd64 d
     printf 'fixture %s/%s\n' "$os" "$arch" > "$DIST/disk-scanner-latest_${os}_${arch}${ext}"
 done
 make_stub_binary "$DIST/disk-scanner-latest_linux_amd64"
-for f in SKILL.md install.sh install.ps1 scan-as-admin.bat; do printf 'fixture %s\n' "$f" > "$DIST/$f"; done
+for f in SKILL.md install.sh install.ps1 scan-as-admin.bat install-offline.sh install-offline.ps1; do printf 'fixture %s\n' "$f" > "$DIST/$f"; done
 sh "$ROOT/scripts/gen-manifest.sh" "$DIST" "$VERSION" "$BASE" >/dev/null
 
 # curl stub: ignore the URL host (the base whitelist is tested separately)

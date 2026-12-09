@@ -232,6 +232,8 @@ func provideCompletions(line string, w io.Writer) {
 				emit(w, []string{"auto", "4", "8", "16", "32"}, "worker threads", last)
 			case "max-rows":
 				emit(w, []string{"100", "500", "800", "2000"}, "envelope row cap", last)
+			case "files-top":
+				emit(w, []string{"10", "20", "50", "100"}, "largest files in the envelope", last)
 			case "timeout":
 				emit(w, []string{"30s", "60s", "5m", "30m", "1h"}, "duration", last)
 			}

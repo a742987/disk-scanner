@@ -245,6 +245,7 @@ func runSingle(ctx context.Context, root string, o *Options, workers int, stdout
 		MinSize:     o.MinSize,
 		Workers:     workers,
 		IncludeRoot: o.IncludeRoot,
+		FilesTop:    o.FilesTop,
 	}
 	if o.Verbose {
 		sc.OnProgress = progressPrinter(stderr, &pmu, "")
@@ -375,6 +376,7 @@ func runBatch(ctx context.Context, roots []string, o *Options, workers int, stdo
 			defer cancel()
 			sc := scanner.Options{
 				MinSize: o.MinSize, Workers: workers, IncludeRoot: o.IncludeRoot,
+				FilesTop: o.FilesTop,
 			}
 			if o.Verbose {
 				sc.OnProgress = progressPrinter(stderr, &pmu, label+": ")

@@ -95,6 +95,7 @@ disk-scanner [ROOT...] [OPTIONS]
 | `--workers N\|auto` | scanner goroutines per root | `auto` = min(32, cores×4) |
 | `--top N` | rows in the console table (`0` = none) | `100` |
 | `--max-rows N` | cap rows in the machine JSON envelope (`0` = unlimited; the smallest rows are dropped first) | `0` |
+| `--files-top N` | include the N largest files in the machine JSON envelope (`0` = off; same traversal, O(N) memory) | `0` |
 | `--csv / --json / --access-log PATH` | write reports (single root; `-` = stdout, table suppressed) | off |
 | `--report PATH\|-` | v2 machine JSON envelope — **AI agents: see INSTALL.md** | off |
 | `--timeout DUR` | stop scan after `90s`/`10m`; partial results kept | off |

@@ -97,6 +97,7 @@ disk-scanner [ROOT...] [OPTIONS]
 | `--workers N\|auto` | goroutines d’analyse par racine | `auto` = min(32, cores×4) |
 | `--top N` | lignes du tableau console (`0` = aucune) | `100` |
 | `--max-rows N` | nombre maximal de lignes de l'enveloppe JSON machine (`0` = illimité ; les plus petites d'abord) | `0` |
+| `--files-top N` | inclure les N plus gros fichiers dans l'enveloppe JSON machine (`0` = désactivé ; même parcours, mémoire O(N)) | `0` |
 | `--csv / --json / --access-log PATH` | écrire les rapports (racine unique ; `-` = stdout, tableau omis) | désactivé |
 | `--report PATH\|-` | enveloppe JSON v2 pour machines — **IA : lire INSTALL.md** | désactivé |
 | `--timeout DUR` | arrêter le scan après `90s`/`10m` ; résultats partiels conservés | désactivé |

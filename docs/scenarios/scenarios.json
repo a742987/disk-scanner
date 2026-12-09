@@ -41,7 +41,7 @@
       "commands": [
         {"kind": "cli", "argv": ["disk-scanner", "C:\\Users\\me", "--report", "-", "--allow-non-admin", "--max-rows", "800"]}
       ],
-      "required_fields": ["results", "hint_key", "category", "advice", "hinted_bytes"]
+      "required_fields": ["results", "hint_key", "category", "advice", "hinted_bytes", "reclaimable"]
     },
     {
       "id": "Q5",
@@ -80,10 +80,10 @@
       "id": "Q9",
       "question": "Where is the largest file? What are pagefile.sys and hiberfil.sys?",
       "commands": [
-        {"kind": "cli", "argv": ["disk-scanner", "C:\\", "--report", "-", "--allow-non-admin", "--min-size", "1GB"]}
+        {"kind": "cli", "argv": ["disk-scanner", "C:\\", "--report", "-", "--allow-non-admin", "--min-size", "1GB", "--files-top", "20"]}
       ],
-      "required_fields": ["results"],
-      "note": "File-level Top-N is a gated v1.4 evaluation item (FR-17); the v1.3 answer names the limitation and explains the root system files."
+      "required_fields": ["results", "largest_files", "bytes", "path"],
+      "note": "FR-17 landed opt-in after the size gate; --files-top answers the file-level question in the same traversal. The Q9 conversation drill is a quarterly manual item (PRD §13)."
     },
     {
       "id": "Q10",
