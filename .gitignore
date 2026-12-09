@@ -23,5 +23,7 @@ Thumbs.db
 # Internal working docs — kept on the dev machine, not in the public repo
 /AGENTS.md
 /CLAUDE.md
-/docs/PRD.md
-/docs/ROADMAP.md
+/QWEN.md
+/qwen.md
+/docs/PRD*.md
+/docs/ROADMAP*.md
