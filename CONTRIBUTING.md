@@ -26,6 +26,7 @@ internal/cli         parsing, orchestration, elevation gate, completion,
 internal/scanner     the concurrent folder scanner (the heart)
 internal/pathx       normalize/display/reparse classification invariants
 internal/catalog     embedded known-folder rules + suffix glob matcher
+internal/skillfmt    one embedded skill -> claude/codex/cursor/agents-md/plain
 internal/sizex       human size parsing/formatting
 internal/report      console table, CSV/JSON/access-log/summary writers,
                      v2 envelope + tag-driven schema tables

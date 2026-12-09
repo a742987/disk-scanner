@@ -12,6 +12,7 @@ import (
 
 	"github.com/a742987/disk-scanner/internal/scanner"
 	"github.com/a742987/disk-scanner/internal/sizex"
+	"github.com/a742987/disk-scanner/internal/skillfmt"
 )
 
 // Exit codes (PRD §6.2). Legacy Python collapsed everything into 2; the
@@ -35,6 +36,7 @@ const (
 	actionSetup
 	actionDisks
 	actionSchema
+	actionSkills
 )
 
 // Options is the parsed command line.
@@ -55,6 +57,7 @@ type Options struct {
 	IncludeRoot   bool
 	AllowNonAdmin bool
 	Elevate       bool
+	Mode          string // "", normal, elevated (agent-facing permission profile)
 	Verbose       bool
 
 	CompletionShell string // actionCompletion
@@ -70,6 +73,8 @@ type Options struct {
 
 	DisksJSON  bool // actionDisks
 	SchemaJSON bool // actionSchema
+
+	SkillsFormat string // actionSkills: emit --format
 }
 
 type flagDef struct {
@@ -91,6 +96,7 @@ var flagDefs = []flagDef{
 	{"access-log", true, "write per-entry access errors ('-' = stdout; single root, without --out-dir)"},
 	{"out-dir", true, "batch mode: scan_results_<timestamp>/ when auto (implied by multiple ROOTs)"},
 	{"all-drives", false, "scan every local fixed drive"},
+	{"mode", true, "permission mode: normal (no UAC) or elevated (UAC prompt; waits and relays --report -)"},
 	{"include-root", false, "report the scanned root itself"},
 	{"allow-non-admin", false, "run without administrator rights (system folders will be missing)"},
 	{"elevate", false, "request UAC elevation and relaunch with the same arguments (Windows)"},
@@ -118,6 +124,7 @@ Usage:
   disk-scanner setup [--agent auto|claude|none] [--skill-dir DIR] [--check [--json]]
   disk-scanner disks [--json]
   disk-scanner schema --json
+  disk-scanner skills emit --format claude|codex|cursor|agents-md|plain
 
 ROOT is a directory to scan; repeat for batch mode (default: C:\ on
 Windows, / elsewhere; --all-drives overrides).
@@ -160,6 +167,9 @@ Machine control plane:
                                         space under an independent timeout)
   disk-scanner schema --json            runtime self-description of every
                                         machine-readable output surface
+  disk-scanner skills emit --format F   render the embedded SKILL.md for
+                                        claude|codex|cursor|agents-md|plain
+                                        (other harnesses: --skill-dir)
 
 Exit codes:
   0 success          1 batch mode: some roots failed
@@ -241,6 +251,8 @@ func Parse(args []string) (actionKind, *Options, error) {
 				return parseDisks(opts, args[i+1:])
 			case "schema":
 				return parseSchema(opts, args[i+1:])
+			case "skills":
+				return parseSkills(opts, args[i+1:])
 			}
 		}
 		positional = append(positional, a)
@@ -259,8 +271,13 @@ func Parse(args []string) (actionKind, *Options, error) {
 			return parseDisks(opts, positional[1:])
 		case "schema":
 			return parseSchema(opts, positional[1:])
+		case "skills":
+			return parseSkills(opts, positional[1:])
 		}
 		opts.Roots = append(opts.Roots, positional...)
+	}
+	if opts.Mode != "" && (opts.AllowNonAdmin || opts.Elevate) {
+		return actionScan, opts, errors.New("--mode cannot be combined with --allow-non-admin or --elevate")
 	}
 	return actionScan, opts, nil
 }
@@ -296,6 +313,36 @@ func parseSchema(o *Options, rest []string) (actionKind, *Options, error) {
 	return actionSchema, o, nil
 }
 
+// parseSkills implements `disk-scanner skills emit --format F` (FR-16).
+func parseSkills(o *Options, rest []string) (actionKind, *Options, error) {
+	const usage = "usage: disk-scanner skills emit --format claude|codex|cursor|agents-md|plain"
+	if len(rest) == 0 || rest[0] != "emit" {
+		return actionSkills, o, errors.New(usage)
+	}
+	for i := 1; i < len(rest); i++ {
+		a := rest[i]
+		switch {
+		case a == "--format":
+			if i+1 >= len(rest) {
+				return actionSkills, o, errors.New("--format requires a value")
+			}
+			i++
+			o.SkillsFormat = strings.ToLower(rest[i])
+		case strings.HasPrefix(a, "--format="):
+			o.SkillsFormat = strings.ToLower(strings.TrimPrefix(a, "--format="))
+		default:
+			return actionSkills, o, fmt.Errorf("unexpected argument %q for skills (%s)", a, usage)
+		}
+	}
+	if o.SkillsFormat == "" {
+		return actionSkills, o, errors.New(usage)
+	}
+	if !skillfmt.Valid(o.SkillsFormat) {
+		return actionSkills, o, fmt.Errorf("invalid --format %q: want one of: %s", o.SkillsFormat, strings.Join(skillfmt.Names(), ", "))
+	}
+	return actionSkills, o, nil
+}
+
 // parseSetup implements `disk-scanner setup [...]` — the agent-facing
 // installer/verifier for the embedded skill pack (docs/ROADMAP.md P1).
 // Its flags are subcommand-local: they deliberately do NOT join flagDefs
@@ -329,9 +376,9 @@ func parseSetup(o *Options, rest []string) (actionKind, *Options, error) {
 		}
 	}
 	switch o.SetupAgent {
-	case "auto", "claude", "none":
+	case "auto", "claude", "codex", "cursor", "none":
 	default:
-		return actionSetup, o, fmt.Errorf("invalid --agent %q: want auto, claude or none", o.SetupAgent)
+		return actionSetup, o, fmt.Errorf("invalid --agent %q: want auto, claude, codex, cursor or none", o.SetupAgent)
 	}
 	if o.SetupJSON && !o.SetupCheck {
 		return actionSetup, o, errors.New("--json is only valid together with --check")
@@ -407,6 +454,13 @@ func setValue(o *Options, name, value string) error {
 		o.AccessLog = value
 	case "out-dir":
 		o.OutDir = value
+	case "mode":
+		switch strings.ToLower(value) {
+		case "normal", "elevated":
+			o.Mode = strings.ToLower(value)
+		default:
+			return fmt.Errorf("invalid --mode %q: want normal or elevated", value)
+		}
 	}
 	return nil
 }

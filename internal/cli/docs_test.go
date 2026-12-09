@@ -48,7 +48,7 @@ func TestDocsContract(t *testing.T) {
 		doc := readRepoFile(t, name)
 		for _, needle := range []string{
 			"install.sh", "install.ps1", "Trusted source",
-			"disks --json", "schema --json",
+			"disks --json", "schema --json", "skills emit",
 		} {
 			if !strings.Contains(doc, needle) {
 				t.Errorf("%s missing %q", name, needle)
@@ -119,8 +119,8 @@ func TestSubcommandBudget(t *testing.T) {
 			visible++
 		}
 	}
-	if visible > 5 {
-		t.Errorf("visible subcommands = %d, cap is 5 before v2.x", visible)
+	if visible > 6 {
+		t.Errorf("visible subcommands = %d, cap is 6 in v2.x", visible)
 	}
 	if len(setupFlagDefs) != 5 {
 		t.Errorf("setupFlagDefs = %d, expected 5", len(setupFlagDefs))

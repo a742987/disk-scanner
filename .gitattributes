@@ -18,6 +18,8 @@
 # a release asset: its bytes must be identical on every platform/runner,
 # so no checkout may convert them to CRLF (skilldata_test pins the head).
 skills/** text eol=lf
+# Rendered-format goldens are compared byte-for-byte by tests.
+internal/skillfmt/testdata/** text eol=lf
 
 *.md text
 *.yml text eol=lf

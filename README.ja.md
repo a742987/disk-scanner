@@ -94,6 +94,7 @@ disk-scanner [ROOT...] [OPTIONS]
 | `--top N` | コンソール表の行数(`0` = 表示しない) | `100` |
 | `--max-rows N` | 機械向け JSON エンベロープの最大行数（`0` = 無制限、小さい行から切り捨て） | `0` |
 | `--files-top N` | 機械向け JSON エンベロープに最大 N 個のファイルを含める（`0` = オフ、同一走査、O(N) メモリ） | `0` |
+| `--mode normal\|elevated` | 権限モード: `normal` = UAC なし・現在のトークン、`elevated` = UAC 確認、待機して `--report -` を中継 | legacy gate |
 | `--csv / --json / --access-log PATH` | レポートを書き出す(単一ルートのみ;`-` = 標準出力、表は省略) | off |
 | `--report PATH\|-` | v2 機械向けJSONエンベロープ——**AIエージェントはINSTALL.mdへ** | off |
 | `--timeout DUR` | `90s`/`10m` でスキャン停止、部分結果は保持 | off |
@@ -104,7 +105,7 @@ disk-scanner [ROOT...] [OPTIONS]
 | `--allow-non-admin` | 昇格なしで実行(システムフォルダは欠落します) | off |
 | `--verbose` | 進行状況を定期的に stderr へ出力 | off |
 
-Machine control plane: `disk-scanner disks --json` (scan-free volume inventory, per-volume timeout) and `disk-scanner schema --json` (runtime self-description of every machine surface). Both are non-interactive; `setup --check --json` additionally reports the environment in the same command.
+Machine control plane: `disk-scanner disks --json` (scan-free volume inventory, per-volume timeout) and `disk-scanner schema --json` (runtime self-description of every machine surface). Both are non-interactive; `setup --check --json` additionally reports the environment in the same command. `disk-scanner skills emit --format claude|codex|cursor|agents-md|plain` renders the embedded skill for a specific harness; `setup --agent auto` installs it into every detected user-level harness.
 
 
 **複数のルート**(または `--all-drives`)を指定するとバッチモードに切り替わり、

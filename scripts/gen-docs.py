@@ -62,6 +62,35 @@ def render(doc):
     parts += ["#### `setup --check --json` top-level fields", table(setup["fields"])]
     parts += ["#### `setup --check --json` check entry fields", table(setup["check_fields"])]
     parts += ["#### `setup --check --json` environment fields", table(setup["environment_fields"])]
+    skills = doc.get("skills_formats", {})
+    if skills.get("formats"):
+        rows = ["| Format | Kind | Target | Frontmatter |", "|---|---|---|---|"]
+        for f in skills["formats"]:
+            fm = ", ".join(f.get("frontmatter") or []) or "—"
+            rows.append(
+                f"| `{f['name']}` | `{escape_cell(f['kind'])}` | "
+                f"`{escape_cell(f['target'])}` | {escape_cell(fm)} |"
+            )
+        parts += ["#### Skill formats (`skills emit`)", "\n".join(rows)]
+    if skills.get("detection"):
+        rows = ["| Harness | Env override | Home | Format |", "|---|---|---|---|"]
+        for h in skills["detection"]:
+            rows.append(
+                f"| `{h['harness']}` | `{escape_cell(h['env'])}` | "
+                f"`{escape_cell(h['home'])}` | `{h['format']}` |"
+            )
+        parts += ["#### Harness detection (`setup --agent auto`)", "\n".join(rows)]
+    modes = doc.get("permission_modes", [])
+    if modes:
+        rows = ["| Mode | UAC | Admin | Requires interactive | Behavior |", "|---|---|---|---|---|"]
+        for m in modes:
+            rows.append(
+                f"| `{m['name']}` | {'yes' if m['uac'] else 'no'} | "
+                f"{'yes' if m['admin'] else 'no'} | "
+                f"{'yes' if m['requires_interactive'] else 'no'} | "
+                f"{escape_cell(m['description'])} |"
+            )
+        parts += ["#### Permission modes", "\n".join(rows)]
     return START + "\n\n" + "\n\n".join(parts) + "\n\n" + END
 
 

@@ -213,20 +213,50 @@ tools you invoke may not; `setup --check --json` reports the policy as
 
 ## 3. Install the skill — `disk-scanner setup` (no download)
 
-The everyday usage manual is **embedded in the binary**. `setup` installs the
-byte-identical copy that matches the CLI contract you actually have:
+The everyday usage manual is **embedded in the binary**. `setup` renders the
+format each harness expects from that one source and installs it into every
+**detected user-level** harness:
+
+| Harness | Detection root (env override) | Installed file |
+|---------|-------------------------------|----------------|
+| Claude | `~/.claude` (`CLAUDE_CONFIG_DIR`) | `<root>/skills/disk-scanner/SKILL.md` |
+| Codex | `~/.codex` (`CODEX_HOME`) | `<root>/skills/disk-scanner/SKILL.md` (Codex frontmatter) |
+| Cursor | `~/.cursor` (`CURSOR_HOME`) | `<root>/rules/disk-scanner.mdc` (MDC frontmatter) |
 
 ```sh
-disk-scanner setup                    # detects a Claude-Code-style harness
-                                      # (CLAUDE_CONFIG_DIR, else ~/.claude)
-                                      # → <skills>/disk-scanner/SKILL.md
-disk-scanner setup --skill-dir DIR    # any other harness: writes DIR/disk-scanner/SKILL.md
+disk-scanner setup                    # all detected user-level harnesses
+disk-scanner setup --agent claude     # force one harness (creates its root)
+disk-scanner setup --agent codex
+disk-scanner setup --agent cursor
+disk-scanner setup --skill-dir DIR    # any other harness: DIR/disk-scanner/SKILL.md
 disk-scanner setup --agent none       # skip the skill (scan-only host)
 ```
 
 `setup` is idempotent, never elevates, never touches PATH or scanned trees,
-and never prompts. In Claude Code the skill becomes available as
-`/disk-scanner` in a new session or after a skill reload.
+and never prompts. It never writes project files (no `./AGENTS.md`,
+`.cursor/rules`, …); use `--skill-dir` for a project layout.
+
+### Skill formats — `skills emit`
+
+The same embedded source can be rendered without installing:
+
+```
+disk-scanner skills emit --format claude|codex|cursor|agents-md|plain
+```
+
+| Format | Output shape | Intended target |
+|--------|--------------|-----------------|
+| `claude` | canonical SKILL.md with `name`/`description` frontmatter | Claude |
+| `codex` | SKILL.md with Codex `metadata.short-description` | Codex |
+| `cursor` | MDC with `description`/`globs`/`alwaysApply` | Cursor rules |
+| `agents-md` | marked block (no YAML frontmatter) | any `AGENTS.md` |
+| `plain` | body text only | a plain prompt card |
+
+The format/target/frontmatter mapping is part of `schema --json`
+(`skills_formats`). CI pins one golden file per format; changing the embedded
+SKILL.md changes all five hashes, so per-format hand edits fail.
+`skills emit --install-into` is deliberately not implemented (write-surface
+decision R-22); `setup` only writes the user-level targets above.
 
 ### Completion checklist — one machine-readable command
 
@@ -272,7 +302,7 @@ binary's actual determination, not the raw variable: no console, or
 |-------|--------|-----------|
 | `binary` | the executable runs and reports its version | re-run a §2 installer |
 | `envelope` | a real micro-scan round-trips through the v2 envelope | file a bug with the `detail` text |
-| `skill` | SKILL.md matches this binary's embedded copy | run `disk-scanner setup`; use `--skill-dir DIR` when no harness was detected |
+| `skill` | every detected user-level harness target matches the format rendered for it | run `disk-scanner setup`; use `--skill-dir DIR` when no harness was detected |
 
 `status` is one of `ok` / `fail` / `skip` (the skill skips under
 `--agent none`); `skip` counts toward `all_ok`.
@@ -280,14 +310,15 @@ binary's actual determination, not the raw variable: no console, or
 ## 4. The one command you should run
 
 ```
-disk-scanner <ROOT> --report - --timeout 5m --allow-non-admin --max-rows 800
+disk-scanner <ROOT> --report - --timeout 5m --mode normal --max-rows 800
 ```
 
 - `--report -` → the **v2 JSON envelope** on stdout; the human table is
   suppressed whenever a sink is `-`.
 - `--timeout 5m` → partial results are still emitted, marked
   `complete: false`.
-- `--allow-non-admin` → never blocks waiting for elevation.
+- `--mode normal` → current user token, no UAC; inaccessible system folders
+  are reported honestly as Denied.
 - `--max-rows 800` → caps the machine envelope at the canonical context
   budget (≈229 KB worst case with hints); set `0` to disable. Truncation is
   reported as `results_truncated: true`; the smallest rows are dropped.
@@ -296,6 +327,26 @@ disk-scanner <ROOT> --report - --timeout 5m --allow-non-admin --max-rows 800
   is maintained during the same traversal with O(N) memory — there is no
   second walk. Adding it to the canonical scan is optional (payload grows
   with N × ~100 B).
+
+### Permission modes
+
+| Mode | UAC | Token | Use when |
+|------|-----|-------|----------|
+| `normal` | no | current token (no elevation request; an already-elevated session stays elevated) | unattended agent sessions; report `Denied` honestly |
+| `elevated` | yes (human clicks) | Administrator | the user is present and agrees; full-drive coverage matters |
+
+`--mode elevated` is the agent-facing mode 2: the non-elevated parent starts
+the same executable through UAC, **waits** for the elevated child, and when
+the caller used `--report -` relays the child's envelope to the parent's
+stdout. A headless session (no console or `DISK_SCANNER_NONINTERACTIVE`) or a
+declined prompt exits `3` without stranding a child. Other `-` sinks cannot
+be relayed; use file paths for those. If the caller passes neither
+`--report -` nor a file/out-dir, only the exit code is returned.
+
+The legacy `--allow-non-admin` and `--elevate` flags remain for compatibility;
+`--mode` cannot be combined with either. `--elevate` keeps its old
+fire-and-forget behavior (the parent exits immediately) and is meant for a
+human in a terminal.
 
 Stream rules:
 
@@ -468,6 +519,31 @@ same fields with the same types (enforced by CI).
 | 9 | `bin_dir_on_path` | `object` | always; checkEntry vocabulary |
 | 10 | `admin_remedy` | `string` | present only when not elevated; one-sentence remedy to relay |
 
+#### Skill formats (`skills emit`)
+
+| Format | Kind | Target | Frontmatter |
+|---|---|---|---|
+| `claude` | `skill-md` | `~/.claude/skills/disk-scanner/SKILL.md` | name, description |
+| `codex` | `skill-md` | `~/.codex/skills/disk-scanner/SKILL.md` | name, description, metadata.short-description |
+| `cursor` | `cursor-mdc` | `~/.cursor/rules/disk-scanner.mdc` | description, globs, alwaysApply |
+| `agents-md` | `marked-block` | `AGENTS.md` | — |
+| `plain` | `plain` | `` | — |
+
+#### Harness detection (`setup --agent auto`)
+
+| Harness | Env override | Home | Format |
+|---|---|---|---|
+| `claude` | `CLAUDE_CONFIG_DIR` | `~/.claude` | `claude` |
+| `codex` | `CODEX_HOME` | `~/.codex` | `codex` |
+| `cursor` | `CURSOR_HOME` | `~/.cursor` | `cursor` |
+
+#### Permission modes
+
+| Mode | UAC | Admin | Requires interactive | Behavior |
+|---|---|---|---|---|
+| `normal` | no | no | no | does not request elevation; uses the current token (an already-elevated session stays elevated); system folders may appear as Denied |
+| `elevated` | yes | yes | yes | UAC prompt; waits for the elevated child and relays --report -; exit 3 if UAC is unavailable or declined |
+
 <!-- END GENERATED: machine-contract -->
 
 Notes:
@@ -518,14 +594,19 @@ source when INSTALL prose and behavior ever disagree.
 ## 6. Elevation policy (agents: read carefully)
 
 - On Windows, full-drive scans need an elevated token to see system
-  folders. **Never pass `--elevate` from an agent session** — UAC needs a
-  human and would strand an invisible elevated child.
-- The binary refuses anyway when the prompt cannot reach a human: no
-  console session, or `DISK_SCANNER_NONINTERACTIVE` set to `1`, `true`,
-  `yes` or `on` (case-insensitive). Then `--elevate` exits `3` with guidance.
-- **Correct agent pattern:** run with `--allow-non-admin`, inspect
-  `stats.inaccessible` and `agent_notes`; if access hides the answer, ask the
-  user to relaunch the session elevated — never work around it.
+  folders. **Never pass the legacy `--elevate` from an agent session** — it
+  exits immediately and does not relay the child's output.
+- **Unattended:** use `--mode normal`; system folders that need elevation
+  appear as `Denied` / `inaccessible`, and `agent_notes` has
+  `coverage_gap_elevation`. Report that honestly.
+- **User present and agrees:** `--mode elevated` is allowed. The tool shows
+  the UAC prompt, waits for the elevated child, and relays `--report -` back
+  to the parent's stdout. A headless session or a declined prompt exits `3`.
+- The binary refuses `--elevate`/`--mode elevated` when the prompt cannot
+  reach a human: no console session, or `DISK_SCANNER_NONINTERACTIVE` set to
+  `1`, `true`, `yes` or `on` (case-insensitive).
+- The legacy `--allow-non-admin` and `--elevate` flags remain; `--mode`
+  cannot be combined with either.
 
 ## 7. Exit codes
 
@@ -564,14 +645,15 @@ disk-scanner is the eyes; you are the hands — and the hands need consent.
 
 ```
 disk-scanner <ROOT...> [--min-size 1GB] [--top 100] [--max-rows 800]
-             [--files-top 20] [--report -] [--json -] [--timeout 5m]
-             [--allow-non-admin] [--all-drives] [--out-dir DIR]
-             [--include-root] [--verbose] [--elevate]
+             [--files-top 20] [--mode normal|elevated] [--report -]
+             [--json -] [--timeout 5m] [--all-drives] [--out-dir DIR]
+             [--include-root] [--verbose] [--allow-non-admin] [--elevate]
 
-disk-scanner setup [--agent auto|claude|none] [--skill-dir DIR]
+disk-scanner setup [--agent auto|claude|codex|cursor|none] [--skill-dir DIR]
              [--check [--json]] [--print-bin-dir]
 disk-scanner disks [--json]
 disk-scanner schema --json
+disk-scanner skills emit --format claude|codex|cursor|agents-md|plain
 ```
 
 - Single root → console + optional direct outputs. Multiple roots (or

@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -27,6 +28,129 @@ func TestParseMaxRows(t *testing.T) {
 		if _, _, err := Parse(bad); err == nil {
 			t.Errorf("Parse(%v): want error", bad)
 		}
+	}
+}
+
+func TestParseMode(t *testing.T) {
+	for _, mode := range []string{"normal", "elevated"} {
+		_, o, err := Parse([]string{"--mode", mode})
+		if err != nil || o.Mode != mode {
+			t.Fatalf("--mode %s: %v %+v", mode, err, o)
+		}
+	}
+	for _, bad := range [][]string{
+		{"--mode"}, {"--mode", "x"},
+		{"--mode", "normal", "--allow-non-admin"},
+		{"--mode", "elevated", "--elevate"},
+	} {
+		if _, _, err := Parse(bad); err == nil {
+			t.Errorf("Parse(%v): want error", bad)
+		}
+	}
+}
+
+func TestModeNormalRunsWithoutAdmin(t *testing.T) {
+	stubAdmin(t, false)
+	stubCanElevate(t, true)
+	tree := makeTree(t)
+	var stdout, stderr bytes.Buffer
+	if code := Run([]string{tree, "--min-size", "1B", "--workers", "1", "--mode", "normal", "--report", "-"}, &stdout, &stderr); code != ExitOK {
+		t.Fatalf("mode normal exit = %d, stderr %s", code, stderr.String())
+	}
+	var env map[string]any
+	if err := json.Unmarshal(stdout.Bytes(), &env); err != nil {
+		t.Fatalf("mode normal envelope: %v", err)
+	}
+}
+
+func TestReplaceDashReport(t *testing.T) {
+	out, ok := replaceDashReport([]string{"C:\\", "--report", "-", "--timeout", "1m"}, "C:\\tmp\\r.json")
+	if !ok || out[2] != "C:\\tmp\\r.json" || out[0] != "C:\\" || out[3] != "--timeout" {
+		t.Errorf("split form: ok=%v %v", ok, out)
+	}
+	out, ok = replaceDashReport([]string{"--report=-"}, "r.json")
+	if !ok || out[0] != "--report=r.json" {
+		t.Errorf("equals form: ok=%v %v", ok, out)
+	}
+	if _, ok := replaceDashReport([]string{"--report", "file.json"}, "r.json"); ok {
+		t.Error("file report must not be treated as a relay")
+	}
+}
+
+func TestElevatedModeRelay(t *testing.T) {
+	stubAdmin(t, false)
+	stubCanElevate(t, true)
+	t.Setenv("DISK_SCANNER_NONINTERACTIVE", "")
+	tree := makeTree(t)
+	prevWait := elevateWaitFunc
+	t.Cleanup(func() { elevateWaitFunc = prevWait })
+
+	var stdout, stderr bytes.Buffer
+	called := 0
+	var gotArgs []string
+	elevateWaitFunc = func(exe string, args []string) (int, error) {
+		called++
+		gotArgs = append([]string(nil), args...)
+		path := ""
+		for i := 0; i < len(args); i++ {
+			if args[i] == "--report" && i+1 < len(args) {
+				path = args[i+1]
+			}
+		}
+		if path == "" || path == "-" {
+			t.Fatalf("child report not redirected: %v", args)
+		}
+		if err := os.WriteFile(path, []byte(`{"schema_version":2,"relayed":true}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return ExitOK, nil
+	}
+	code := Run([]string{tree, "--min-size", "1B", "--workers", "1", "--mode", "elevated", "--report", "-"}, &stdout, &stderr)
+	if code != ExitOK {
+		t.Fatalf("elevated exit = %d, stderr %s", code, stderr.String())
+	}
+	if called != 1 {
+		t.Fatalf("elevate wait called %d times", called)
+	}
+	if !strings.Contains(stdout.String(), `"relayed":true`) || !strings.HasSuffix(stdout.String(), "\n") {
+		t.Errorf("relayed stdout = %q", stdout.String())
+	}
+	if len(gotArgs) < 2 || gotArgs[0] != tree {
+		t.Errorf("child args lost the root: %v", gotArgs)
+	}
+
+	// A declined UAC prompt is exit 3 and emits nothing.
+	stdout.Reset()
+	stderr.Reset()
+	elevateWaitFunc = func(string, []string) (int, error) { return 0, errors.New("declined at the UAC prompt") }
+	if code := Run([]string{tree, "--mode", "elevated", "--report", "-"}, &stdout, &stderr); code != ExitAdmin {
+		t.Fatalf("declined exit = %d, want 3", code)
+	}
+	if stdout.Len() != 0 || !strings.Contains(stderr.String(), "declined") {
+		t.Errorf("declined output = %q / %q", stdout.String(), stderr.String())
+	}
+
+	// Headless sessions never reach the wait seam.
+	called = 0
+	stubCanElevate(t, false)
+	stdout.Reset()
+	stderr.Reset()
+	if code := Run([]string{tree, "--mode", "elevated", "--report", "-"}, &stdout, &stderr); code != ExitAdmin {
+		t.Fatalf("headless exit = %d, want 3", code)
+	}
+	if called != 0 {
+		t.Error("headless elevation must not launch a child")
+	}
+	if !strings.Contains(stderr.String(), "interactive desktop") {
+		t.Errorf("headless guidance missing: %s", stderr.String())
+	}
+
+	// Only --report - can be relayed.
+	stubCanElevate(t, true)
+	stdout.Reset()
+	stderr.Reset()
+	if code := Run([]string{tree, "--mode", "elevated", "--csv", "-"}, &stdout, &stderr); code != ExitUsage {
+		t.Fatalf("csv stream exit = %d, want 2", code)
 	}
 }
 
@@ -197,7 +321,7 @@ func TestSchemaJSON(t *testing.T) {
 	wantTop := []string{
 		"schema_version", "tool", "version", "envelope", "disks", "setup_check",
 		"schema", "flags", "setup_flags", "subcommands", "exit_codes",
-		"agent_notes", "catalog",
+		"agent_notes", "catalog", "skills_formats", "permission_modes",
 	}
 	if got := objectKeysOf(t, stdout.Bytes()); !equalKeyList(got, wantTop) {
 		t.Errorf("schema top-level key order = %v, want %v", got, wantTop)
@@ -336,6 +460,14 @@ func TestSchemaJSON(t *testing.T) {
 	cat := doc["catalog"].(map[string]any)
 	if len(cat["rules"].([]any)) < 80 {
 		t.Errorf("catalog rules in schema = %d, want >= 80", len(cat["rules"].([]any)))
+	}
+	skills := doc["skills_formats"].(map[string]any)
+	if len(skills["formats"].([]any)) != 5 || len(skills["detection"].([]any)) != 3 {
+		t.Errorf("skills_formats = %v", skills)
+	}
+	modes := doc["permission_modes"].([]any)
+	if len(modes) != 2 || modes[0].(map[string]any)["name"] != "normal" || modes[1].(map[string]any)["name"] != "elevated" {
+		t.Errorf("permission_modes = %v", modes)
 	}
 	dc := doc["disks"].(map[string]any)
 	volumes := dc["volume_fields"].([]any)

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -72,6 +73,96 @@ var procGetConsoleWindow = windows.NewLazySystemDLL("kernel32.dll").NewProc("Get
 func CanElevate() bool {
 	hwnd, _, _ := procGetConsoleWindow.Call()
 	return hwnd != 0
+}
+
+// shellExecuteInfo mirrors SHELLEXECUTEINFOW (amd64/arm64: 112 bytes).
+type shellExecuteInfo struct {
+	cbSize       uint32
+	fMask        uint32
+	hwnd         windows.HWND
+	lpVerb       *uint16
+	lpFile       *uint16
+	lpParameters *uint16
+	lpDirectory  *uint16
+	nShow        int32
+	hInstApp     uintptr
+	lpIDList     unsafe.Pointer
+	lpClass      *uint16
+	hkeyClass    uintptr
+	dwHotKey     uint32
+	hIcon        uintptr
+	hProcess     windows.Handle
+}
+
+var (
+	procShellExecuteExW = windows.NewLazySystemDLL("shell32.dll").NewProc("ShellExecuteExW")
+	procCoInitializeEx  = windows.NewLazySystemDLL("ole32.dll").NewProc("CoInitializeEx")
+	procCoUninitialize  = windows.NewLazySystemDLL("ole32.dll").NewProc("CoUninitialize")
+)
+
+const (
+	seeMaskNoCloseProcess = 0x00000040
+	seeMaskNoAsync        = 0x00000100
+	swShowNormal          = 1
+	waitObject0           = 0
+	infinite              = 0xFFFFFFFF
+	coinitApartmentThread = 0x2
+)
+
+// ElevateWait is the agent-facing elevation path: it starts the current
+// executable through the "runas" verb, waits for the elevated child, and
+// returns its exit code. The caller relays a temporary --report artifact.
+// A declined UAC prompt is an error; the headless guard lives in the CLI.
+func ElevateWait(exePath string, args []string) (int, error) {
+	// ShellExecuteEx requires COM; best-effort init, ignore changed-mode.
+	if r, _, _ := procCoInitializeEx.Call(0, coinitApartmentThread); r == 0 || r == 1 {
+		defer procCoUninitialize.Call()
+	}
+	verb, err := windows.UTF16PtrFromString("runas")
+	if err != nil {
+		return 0, err
+	}
+	file, err := windows.UTF16PtrFromString(exePath)
+	if err != nil {
+		return 0, err
+	}
+	params, err := windows.UTF16PtrFromString(CommandLine(args))
+	if err != nil {
+		return 0, err
+	}
+	dir, err := windows.UTF16PtrFromString(parentDir(exePath))
+	if err != nil {
+		return 0, err
+	}
+	info := shellExecuteInfo{
+		cbSize:       uint32(unsafe.Sizeof(shellExecuteInfo{})),
+		fMask:        seeMaskNoCloseProcess | seeMaskNoAsync,
+		lpVerb:       verb,
+		lpFile:       file,
+		lpParameters: params,
+		lpDirectory:  dir,
+		nShow:        swShowNormal,
+	}
+	r, _, callErr := procShellExecuteExW.Call(uintptr(unsafe.Pointer(&info)))
+	if r == 0 {
+		return 0, fmt.Errorf("elevation failed: %w", shellExecuteErr(callErr))
+	}
+	if info.hProcess == 0 {
+		return 0, errors.New("elevation started without a process handle")
+	}
+	defer windows.CloseHandle(info.hProcess)
+	event, err := windows.WaitForSingleObject(info.hProcess, infinite)
+	if err != nil {
+		return 0, fmt.Errorf("waiting for elevated process: %w", err)
+	}
+	if event != waitObject0 {
+		return 0, fmt.Errorf("waiting for elevated process: event %#x", event)
+	}
+	var code uint32
+	if err := windows.GetExitCodeProcess(info.hProcess, &code); err != nil {
+		return 0, fmt.Errorf("reading elevated exit code: %w", err)
+	}
+	return int(code), nil
 }
 
 // shellExecuteErr maps the UAC "No" click to a readable message.

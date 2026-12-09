@@ -15,7 +15,7 @@
       "id": "Q1",
       "question": "C drive is full, what is taking the most space?",
       "commands": [
-        {"kind": "cli", "argv": ["disk-scanner", "C:\\", "--report", "-", "--timeout", "5m", "--allow-non-admin", "--max-rows", "800"]}
+        {"kind": "cli", "argv": ["disk-scanner", "C:\\", "--report", "-", "--timeout", "5m", "--mode", "normal", "--max-rows", "800"]}
       ],
       "required_fields": ["results", "complete", "status", "threshold_bytes", "stats"]
     },
@@ -39,7 +39,7 @@
       "id": "Q4",
       "question": "Which folders can I safely delete?",
       "commands": [
-        {"kind": "cli", "argv": ["disk-scanner", "C:\\Users\\me", "--report", "-", "--allow-non-admin", "--max-rows", "800"]}
+        {"kind": "cli", "argv": ["disk-scanner", "C:\\Users\\me", "--report", "-", "--mode", "normal", "--max-rows", "800"]}
       ],
       "required_fields": ["results", "hint_key", "category", "advice", "hinted_bytes", "reclaimable"]
     },
@@ -56,7 +56,7 @@
       "id": "Q6",
       "question": "Why do some folders show no size?",
       "commands": [
-        {"kind": "cli", "argv": ["disk-scanner", "C:\\", "--report", "-", "--allow-non-admin", "--timeout", "5m"]}
+        {"kind": "cli", "argv": ["disk-scanner", "C:\\", "--report", "-", "--mode", "normal", "--timeout", "5m"]}
       ],
       "required_fields": ["inaccessible", "access_errors_total", "agent_notes", "coverage_gap_elevation"]
     },
@@ -72,7 +72,7 @@
       "id": "Q8",
       "question": "What is this folder? Can I delete it?",
       "commands": [
-        {"kind": "cli", "argv": ["disk-scanner", "C:\\Users\\me", "--report", "-", "--allow-non-admin"]}
+        {"kind": "cli", "argv": ["disk-scanner", "C:\\Users\\me", "--report", "-", "--mode", "normal"]}
       ],
       "required_fields": ["results", "hint_key", "category", "advice"]
     },
@@ -80,7 +80,7 @@
       "id": "Q9",
       "question": "Where is the largest file? What are pagefile.sys and hiberfil.sys?",
       "commands": [
-        {"kind": "cli", "argv": ["disk-scanner", "C:\\", "--report", "-", "--allow-non-admin", "--min-size", "1GB", "--files-top", "20"]}
+        {"kind": "cli", "argv": ["disk-scanner", "C:\\", "--report", "-", "--mode", "normal", "--min-size", "1GB", "--files-top", "20"]}
       ],
       "required_fields": ["results", "largest_files", "bytes", "path"],
       "note": "FR-17 landed opt-in after the size gate; --files-top answers the file-level question in the same traversal. The Q9 conversation drill is a quarterly manual item (PRD §13)."
@@ -89,7 +89,7 @@
       "id": "Q10",
       "question": "Can the WeChat/QQ data be cleaned?",
       "commands": [
-        {"kind": "cli", "argv": ["disk-scanner", "C:\\Users\\me", "--report", "-", "--allow-non-admin"]}
+        {"kind": "cli", "argv": ["disk-scanner", "C:\\Users\\me", "--report", "-", "--mode", "normal"]}
       ],
       "required_fields": ["results", "hint_key", "advice"]
     },
@@ -97,7 +97,7 @@
       "id": "Q11",
       "question": "OneDrive placeholders show cloud icons; do they use my disk?",
       "commands": [
-        {"kind": "cli", "argv": ["disk-scanner", "C:\\Users\\me", "--report", "-", "--allow-non-admin"]}
+        {"kind": "cli", "argv": ["disk-scanner", "C:\\Users\\me", "--report", "-", "--mode", "normal"]}
       ],
       "required_fields": ["agent_notes", "cloud_root_present", "hint_key"]
     },
@@ -105,7 +105,7 @@
       "id": "Q12",
       "question": "The folder sizes do not add up to used space; where is the rest?",
       "commands": [
-        {"kind": "cli", "argv": ["disk-scanner", "C:\\", "--report", "-", "--allow-non-admin", "--timeout", "10m"]},
+        {"kind": "cli", "argv": ["disk-scanner", "C:\\", "--report", "-", "--mode", "normal", "--timeout", "10m"]},
         {"kind": "cli", "argv": ["disk-scanner", "disks", "--json"]}
       ],
       "required_fields": ["disk_free_bytes", "disk_total_bytes", "agent_notes", "results"]

@@ -15,7 +15,7 @@ func TestEmbeddedSkillMarkdown(t *testing.T) {
 	if !bytes.HasPrefix(md, []byte("---\nname: disk-scanner\n")) {
 		t.Errorf("embedded SKILL.md lost its frontmatter head: %q", md[:min(len(md), 40)])
 	}
-	if !bytes.Contains(md, []byte("## 2. Run the canonical agent command")) {
+	if !bytes.Contains(md, []byte("## 2. Canonical agent command")) {
 		t.Error("embedded SKILL.md missing the canonical-command section")
 	}
 }

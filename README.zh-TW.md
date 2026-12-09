@@ -90,6 +90,7 @@ disk-scanner [ROOT...] [OPTIONS]
 | `--top N` | 主控台表格的列數(`0` = 不顯示) | `100` |
 | `--max-rows N` | 機器 JSON 信封的最大列數（`0` = 不限；從最小的列開始截斷） | `0` |
 | `--files-top N` | 機器 JSON 信封中列出最大的 N 個檔案（`0` = 關閉；同一次走訪，O(N) 記憶體） | `0` |
+| `--mode normal\|elevated` | 權限模式：`normal` = 不提權、目前權杖；`elevated` = UAC 確認，等待並回傳 `--report -` | legacy gate |
 | `--csv / --json / --access-log PATH` | 輸出報表(僅限單一根目錄;`-` = 標準輸出,此時省略表格) | 關閉 |
 | `--report PATH\|-` | v2 機器 JSON 信封——**AI 代理請讀 INSTALL.md** | 關閉 |
 | `--timeout DUR` | `90s`/`10m` 後停止掃描;保留部分結果 | 關閉 |
@@ -100,7 +101,7 @@ disk-scanner [ROOT...] [OPTIONS]
 | `--allow-non-admin` | 不提權直接執行(將遺漏系統資料夾) | 關閉 |
 | `--verbose` | 定期輸出進度資訊到 stderr | 關閉 |
 
-Machine control plane: `disk-scanner disks --json` (scan-free volume inventory, per-volume timeout) and `disk-scanner schema --json` (runtime self-description of every machine surface). Both are non-interactive; `setup --check --json` additionally reports the environment in the same command.
+Machine control plane: `disk-scanner disks --json` (scan-free volume inventory, per-volume timeout) and `disk-scanner schema --json` (runtime self-description of every machine surface). Both are non-interactive; `setup --check --json` additionally reports the environment in the same command. `disk-scanner skills emit --format claude|codex|cursor|agents-md|plain` renders the embedded skill for a specific harness; `setup --agent auto` installs it into every detected user-level harness.
 
 
 **多個根目錄**(或使用 `--all-drives`)會切換到批次模式:結果寫入

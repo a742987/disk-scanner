@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/a742987/disk-scanner/internal/skillfmt"
 )
 
 // Completion design (PRD §6.3): tiny per-shell glue scripts delegate all
@@ -206,7 +208,25 @@ func provideCompletions(line string, w io.Writer) {
 			return
 		}
 		if len(tokens) >= 2 && tokens[len(tokens)-1] == "--agent" {
-			emit(w, []string{"auto", "claude", "none"}, "agent harness", last)
+			emit(w, []string{"auto", "claude", "codex", "cursor", "none"}, "agent harness", last)
+		}
+		return
+	}
+
+	// skills emit --format ...
+	if len(tokens) > 0 && tokens[0] == "skills" {
+		if len(tokens) == 1 {
+			emit(w, []string{"emit"}, "subcommand", last)
+			return
+		}
+		if tokens[1] == "emit" {
+			if len(tokens) >= 2 && tokens[len(tokens)-1] == "--format" {
+				emit(w, skillfmt.Names(), "skill format", last)
+				return
+			}
+			if strings.HasPrefix(last, "-") || last == "" {
+				emit(w, []string{"--format"}, "output format", last)
+			}
 		}
 		return
 	}
@@ -234,6 +254,8 @@ func provideCompletions(line string, w io.Writer) {
 				emit(w, []string{"100", "500", "800", "2000"}, "envelope row cap", last)
 			case "files-top":
 				emit(w, []string{"10", "20", "50", "100"}, "largest files in the envelope", last)
+			case "mode":
+				emit(w, []string{"normal", "elevated"}, "permission mode", last)
 			case "timeout":
 				emit(w, []string{"30s", "60s", "5m", "30m", "1h"}, "duration", last)
 			}
@@ -261,6 +283,7 @@ func provideCompletions(line string, w io.Writer) {
 				{"setup", "install/verify the embedded agent skill pack"},
 				{"disks", "scan-free volume inventory"},
 				{"schema", "runtime self-description (--json)"},
+				{"skills", "emit the embedded skill for a harness format"},
 			} {
 				if strings.HasPrefix(sc.name, want) {
 					fmt.Fprintf(w, "%s\t%s\n", sc.name, sc.desc)

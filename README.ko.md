@@ -92,6 +92,7 @@ disk-scanner [ROOT...] [OPTIONS]
 | `--top N` | 콘솔 표의 행 수(`0` = 없음) | `100` |
 | `--max-rows N` | 머신 JSON 엔벨로프의 최대 행 수(`0` = 무제한, 작은 행부터 잘림) | `0` |
 | `--files-top N` | 머신 JSON 엔벨로프에 가장 큰 파일 N개 포함(`0` = 끔, 동일 순회, O(N) 메모리) | `0` |
+| `--mode normal\|elevated` | 권한 모드: `normal` = UAC 없음, 현재 토큰; `elevated` = UAC 확인, 대기 후 `--report -` 릴레이 | legacy gate |
 | `--csv / --json / --access-log PATH` | 보고서 쓰기(단일 루트만;`-` = 표준 출력, 표 생략) | off |
 | `--report PATH\|-` | v2 기계 JSON 인벨로프 — **AI 에이전트는 INSTALL.md 참조** | off |
 | `--timeout DUR` | `90s`/`10m` 후 스캔 중단, 부분 결과 유지 | off |
@@ -102,7 +103,7 @@ disk-scanner [ROOT...] [OPTIONS]
 | `--allow-non-admin` | 승권 없이 실행(시스템 폴더는 누락됩니다) | off |
 | `--verbose` | 진행 상황을 주기적으로 stderr에 출력 | off |
 
-Machine control plane: `disk-scanner disks --json` (scan-free volume inventory, per-volume timeout) and `disk-scanner schema --json` (runtime self-description of every machine surface). Both are non-interactive; `setup --check --json` additionally reports the environment in the same command.
+Machine control plane: `disk-scanner disks --json` (scan-free volume inventory, per-volume timeout) and `disk-scanner schema --json` (runtime self-description of every machine surface). Both are non-interactive; `setup --check --json` additionally reports the environment in the same command. `disk-scanner skills emit --format claude|codex|cursor|agents-md|plain` renders the embedded skill for a specific harness; `setup --agent auto` installs it into every detected user-level harness.
 
 
 **여러 루트**(또는 `--all-drives`)를 지정하면 배치 모드로 전환되어 결과가

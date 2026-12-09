@@ -24,13 +24,14 @@ import (
 	diskscanner "github.com/a742987/disk-scanner"
 	"github.com/a742987/disk-scanner/internal/report"
 	"github.com/a742987/disk-scanner/internal/scanner"
+	"github.com/a742987/disk-scanner/internal/skillfmt"
 	"github.com/a742987/disk-scanner/internal/win"
 )
 
 // setupFlagDefs feeds --help prose and the __complete protocol. These are
 // subcommand-local and deliberately NOT in flagDefs (scan parsing).
 var setupFlagDefs = []flagDef{
-	{"agent", true, "harness to target: auto|claude|none"},
+	{"agent", true, "harness to target: auto|claude|codex|cursor|none"},
 	{"skill-dir", true, "explicit skills root (writes DIR/disk-scanner/SKILL.md)"},
 	{"check", false, "verify the install: binary, envelope smoke, skill"},
 	{"json", false, "with --check: JSON status on stdout"},
@@ -92,19 +93,21 @@ func runSetup(o *Options, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stdout, "Skill install skipped (--agent none); binary check still runs via setup --check.")
 		return ExitOK
 	}
-	target, harness := skillTarget(o)
-	if target == "" {
-		fmt.Fprintln(stderr, "disk-scanner setup: no supported agent harness detected (no CLAUDE_CONFIG_DIR, no ~/.claude).")
+	installs := skillInstalls(o)
+	if len(installs) == 0 {
+		fmt.Fprintln(stderr, "disk-scanner setup: no supported agent harness detected (Claude/Codex/Cursor user-level layouts).")
 		fmt.Fprintln(stderr, "Install the skill explicitly: disk-scanner setup --skill-dir DIR (see INSTALL.md §3).")
 		return ExitPartial
 	}
-	action, err := writeSkillFile(target)
-	if err != nil {
-		fmt.Fprintf(stderr, "disk-scanner setup: %v\n", err)
-		return ExitPartial
+	for _, in := range installs {
+		action, size, err := installSkill(in)
+		if err != nil {
+			fmt.Fprintf(stderr, "disk-scanner setup: %s: %v\n", in.Harness, err)
+			return ExitPartial
+		}
+		fmt.Fprintf(stdout, "Skill %s: %s (harness: %s, format: %s, %d bytes, version-locked to this binary)\n",
+			action, in.Path, in.Harness, in.Format, size)
 	}
-	fmt.Fprintf(stdout, "Skill %s: %s (harness: %s, %d bytes, version-locked to this binary)\n",
-		action, target, harness, len(diskscanner.SkillMarkdown()))
 	fmt.Fprintln(stdout, "Verify anytime with: disk-scanner setup --check --json")
 	return ExitOK
 }
@@ -222,19 +225,24 @@ func buildEnvironment(o *Options) environmentReport {
 		BinDir:         binDir(),
 	}
 	if !admin {
-		env.AdminRemedy = "Run the terminal (or the agent session) elevated for system folders; agents should pass --allow-non-admin and report Denied instead of attempting UAC."
+		env.AdminRemedy = "Use --mode normal and report Denied for unattended scans, or --mode elevated only when the user is present and can approve the UAC prompt."
 	}
 
-	target, harness := skillTarget(o)
+	installs := skillInstalls(o)
 	switch {
-	case target == "" && o.SetupAgent == "none":
+	case len(installs) == 0 && o.SetupAgent == "none" && o.SetupSkillDir == "":
 		env.Harness = checkEntry{Name: "harness", Status: checkSkip, Detail: "--agent none: skill install disabled"}
-	case target == "":
+	case len(installs) == 0:
 		env.Harness = checkEntry{Name: "harness", Status: checkFail,
-			Detail: "no harness detected (no CLAUDE_CONFIG_DIR, no ~/.claude); use: disk-scanner setup --skill-dir DIR"}
+			Detail: "no harness detected (Claude/Codex/Cursor user-level layouts); use: disk-scanner setup --skill-dir DIR"}
 	default:
-		env.SkillsRoot = filepath.Dir(filepath.Dir(target))
-		env.Harness = checkEntry{Name: "harness", Status: checkOK, Detail: harness}
+		names := make([]string, len(installs))
+		roots := make([]string, len(installs))
+		for i, in := range installs {
+			names[i], roots[i] = in.Harness, in.Root
+		}
+		env.Harness = checkEntry{Name: "harness", Status: checkOK, Detail: strings.Join(names, ", ")}
+		env.SkillsRoot = strings.Join(roots, ", ")
 	}
 
 	switch st, err := os.Stat(env.BinDir); {
@@ -292,81 +300,148 @@ func checkSkill(o *Options) checkEntry {
 	if o.SetupAgent == "none" && o.SetupSkillDir == "" {
 		return checkEntry{Name: "skill", Status: checkSkip, Detail: "--agent none: skill install disabled"}
 	}
-	target, _ := skillTarget(o)
-	if target == "" {
+	installs := skillInstalls(o)
+	if len(installs) == 0 {
 		return checkEntry{Name: "skill", Status: checkFail,
-			Detail: "no harness detected; run: disk-scanner setup --skill-dir DIR (INSTALL.md §3)"}
+			Detail: "no harness detected (Claude/Codex/Cursor user-level layouts); run: disk-scanner setup --skill-dir DIR (INSTALL.md §3)"}
 	}
-	data, err := os.ReadFile(target)
-	switch {
-	case os.IsNotExist(err):
-		return checkEntry{Name: "skill", Status: checkFail,
-			Detail: "not installed at " + target + "; run: disk-scanner setup"}
-	case err != nil:
-		return checkEntry{Name: "skill", Status: checkFail, Detail: fmt.Sprintf("%v", err)}
-	case !bytes.Equal(data, diskscanner.SkillMarkdown()):
-		return checkEntry{Name: "skill", Status: checkFail,
-			Detail: "outdated vs this binary; upgrade with: disk-scanner setup"}
-	default:
-		return checkEntry{Name: "skill", Status: checkOK, Detail: target}
+	failed := false
+	details := make([]string, 0, len(installs))
+	for _, in := range installs {
+		want, err := skillfmt.Render(diskscanner.SkillMarkdown(), in.Format)
+		if err != nil {
+			failed = true
+			details = append(details, fmt.Sprintf("%s: %v", in.Harness, err))
+			continue
+		}
+		cur, err := os.ReadFile(in.Path)
+		switch {
+		case os.IsNotExist(err):
+			failed = true
+			details = append(details, fmt.Sprintf("%s: not installed at %s; run: disk-scanner setup", in.Harness, in.Path))
+		case err != nil:
+			failed = true
+			details = append(details, fmt.Sprintf("%s: %v", in.Harness, err))
+		case !bytes.Equal(cur, want):
+			failed = true
+			details = append(details, fmt.Sprintf("%s: outdated at %s; run: disk-scanner setup", in.Harness, in.Path))
+		default:
+			details = append(details, fmt.Sprintf("%s: %s", in.Harness, in.Path))
+		}
+	}
+	status := checkOK
+	if failed {
+		status = checkFail
+	}
+	return checkEntry{Name: "skill", Status: status, Detail: strings.Join(details, "; ")}
+}
+
+// skillInstall is one resolved destination. Root is the harness skills/rules
+// directory exposed in the environment report; Path is the actual file.
+type skillInstall struct {
+	Harness string
+	Path    string
+	Root    string
+	Format  string
+}
+
+type harnessSpec struct {
+	Name   string
+	Env    string
+	Home   string
+	Sub    string
+	Format string
+}
+
+func harnessSpecs() []harnessSpec {
+	return []harnessSpec{
+		{"claude", "CLAUDE_CONFIG_DIR", ".claude", "skills", skillfmt.FormatClaude},
+		{"codex", "CODEX_HOME", ".codex", "skills", skillfmt.FormatCodex},
+		{"cursor", "CURSOR_HOME", ".cursor", "rules", skillfmt.FormatCursor},
 	}
 }
 
-// skillTarget resolves where SKILL.md lives for this invocation.
-// An empty path means "no target / harness not detected".
-func skillTarget(o *Options) (path, harness string) {
-	if o.SetupSkillDir != "" {
-		return filepath.Join(o.SetupSkillDir, "disk-scanner", "SKILL.md"), "custom"
-	}
-	switch o.SetupAgent {
-	case "none":
-		return "", ""
-	case "claude":
-		if root := claudeSkillsRoot(true); root != "" {
-			return filepath.Join(root, "disk-scanner", "SKILL.md"), "claude"
-		}
-	default: // auto: install only when the harness layout is really present
-		if root := claudeSkillsRoot(false); root != "" {
-			return filepath.Join(root, "disk-scanner", "SKILL.md"), "claude"
-		}
-	}
-	return "", ""
-}
-
-// claudeSkillsRoot returns <config>/skills for a Claude-Code-style layout.
-// CLAUDE_CONFIG_DIR wins (harness relocation); otherwise ~/.claude. In auto
-// mode a missing ~/.claude means "no harness"; with force (explicit
-// --agent claude) the path is returned anyway so setup can create it.
-func claudeSkillsRoot(force bool) string {
-	if d := os.Getenv("CLAUDE_CONFIG_DIR"); d != "" {
-		return filepath.Join(d, "skills")
+// root resolves the harness config root. env wins; otherwise ~/<Home>.
+// force=false is auto mode: the directory must already exist. force=true is
+// an explicit --agent choice: setup may create it (still under the user dir).
+func (s harnessSpec) root(force bool) string {
+	if d := os.Getenv(s.Env); d != "" {
+		return d
 	}
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {
 		return ""
 	}
+	base := filepath.Join(home, s.Home)
 	if !force {
-		if st, err := os.Stat(filepath.Join(home, ".claude")); err != nil || !st.IsDir() {
+		if st, err := os.Stat(base); err != nil || !st.IsDir() {
 			return ""
 		}
 	}
-	return filepath.Join(home, ".claude", "skills")
+	return base
 }
 
-// writeSkillFile installs the embedded skill (creating the directory).
-// Returns the human-readable action taken.
-func writeSkillFile(target string) (string, error) {
-	data := diskscanner.SkillMarkdown()
-	if cur, err := os.ReadFile(target); err == nil && bytes.Equal(cur, data) {
-		return "already current", nil
+func (s harnessSpec) target(root string) string {
+	if s.Name == "cursor" {
+		return filepath.Join(root, s.Sub, "disk-scanner.mdc")
 	}
-	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-		return "", err
+	return filepath.Join(root, s.Sub, "disk-scanner", "SKILL.md")
+}
+
+func (s harnessSpec) skillsRoot(root string) string { return filepath.Join(root, s.Sub) }
+
+// skillInstalls resolves all destinations for this invocation. auto installs
+// into every detected user-level harness; explicit --agent creates its root;
+// --skill-dir is a custom Claude-format layout.
+func skillInstalls(o *Options) []skillInstall {
+	if o.SetupSkillDir != "" {
+		return []skillInstall{{
+			Harness: "custom",
+			Path:    filepath.Join(o.SetupSkillDir, "disk-scanner", "SKILL.md"),
+			Root:    o.SetupSkillDir,
+			Format:  skillfmt.FormatClaude,
+		}}
 	}
-	if err := os.WriteFile(target, data, 0o644); err != nil {
-		return "", err
+	if o.SetupAgent == "none" {
+		return nil
 	}
-	return "installed", nil
+	if o.SetupAgent == "auto" {
+		var out []skillInstall
+		for _, s := range harnessSpecs() {
+			if root := s.root(false); root != "" {
+				out = append(out, skillInstall{s.Name, s.target(root), s.skillsRoot(root), s.Format})
+			}
+		}
+		return out
+	}
+	for _, s := range harnessSpecs() {
+		if s.Name == o.SetupAgent {
+			root := s.root(true)
+			if root == "" {
+				return nil
+			}
+			return []skillInstall{{s.Name, s.target(root), s.skillsRoot(root), s.Format}}
+		}
+	}
+	return nil
+}
+
+// installSkill renders and writes one target (creating its directory).
+func installSkill(t skillInstall) (action string, size int, err error) {
+	data, err := skillfmt.Render(diskscanner.SkillMarkdown(), t.Format)
+	if err != nil {
+		return "", 0, err
+	}
+	if cur, err := os.ReadFile(t.Path); err == nil && bytes.Equal(cur, data) {
+		return "already current", len(data), nil
+	}
+	if err := os.MkdirAll(filepath.Dir(t.Path), 0o755); err != nil {
+		return "", 0, err
+	}
+	if err := os.WriteFile(t.Path, data, 0o644); err != nil {
+		return "", 0, err
+	}
+	return "installed", len(data), nil
 }
 
 // binDir is where user-level installers place the executable: the Windows

@@ -410,6 +410,28 @@ func TestCompleteProtocol(t *testing.T) {
 	if !strings.Contains(stdout.String(), "claude\t") {
 		t.Errorf("--agent value completion missing: %q", stdout.String())
 	}
+
+	// v2.x: skills emit formats and permission modes.
+	stdout.Reset()
+	Run([]string{"__complete", "--line", "disk-scanner skills e"}, &stdout, &stderr)
+	if !strings.Contains(stdout.String(), "emit\t") {
+		t.Errorf("skills subcommand completion missing: %q", stdout.String())
+	}
+	stdout.Reset()
+	Run([]string{"__complete", "--line", "disk-scanner skills emit --format c"}, &stdout, &stderr)
+	if !strings.Contains(stdout.String(), "claude\t") || !strings.Contains(stdout.String(), "codex\t") {
+		t.Errorf("skill format completion missing: %q", stdout.String())
+	}
+	stdout.Reset()
+	Run([]string{"__complete", "--line", "disk-scanner --mo"}, &stdout, &stderr)
+	if !strings.Contains(stdout.String(), "--mode\t") {
+		t.Errorf("--mode completion missing: %q", stdout.String())
+	}
+	stdout.Reset()
+	Run([]string{"__complete", "--line", "disk-scanner --mode "}, &stdout, &stderr)
+	if !strings.Contains(stdout.String(), "normal\t") || !strings.Contains(stdout.String(), "elevated\t") {
+		t.Errorf("--mode value completion missing: %q", stdout.String())
+	}
 }
 
 func TestRunStdoutStreams(t *testing.T) {

@@ -96,6 +96,7 @@ disk-scanner [ROOT...] [OPTIONS]
 | `--top N` | строк в таблице консоли (`0` = не показывать) | `100` |
 | `--max-rows N` | максимум строк машинного JSON-конверта (`0` = без ограничений; сначала отбрасываются наименьшие) | `0` |
 | `--files-top N` | включить N самых больших файлов в машинный JSON-конверт (`0` = выкл.; тот же обход, память O(N)) | `0` |
+| `--mode normal\|elevated` | режим прав: `normal` = без UAC, текущий токен; `elevated` = запрос UAC, ожидание и передача `--report -` | legacy gate |
 | `--csv / --json / --access-log PATH` | записать отчёты (один корень; `-` = stdout, таблица пропущена) | выкл. |
 | `--report PATH\|-` | конверт JSON v2 для машин — **ИИ: читайте INSTALL.md** | выкл. |
 | `--timeout DUR` | остановить сканирование после `90s`/`10m`; частичные результаты сохраняются | выкл. |
@@ -106,7 +107,7 @@ disk-scanner [ROOT...] [OPTIONS]
 | `--allow-non-admin` | запуск без повышения (системные папки будут отсутствовать) | выкл. |
 | `--verbose` | периодические строки прогресса в stderr | выкл. |
 
-Machine control plane: `disk-scanner disks --json` (scan-free volume inventory, per-volume timeout) and `disk-scanner schema --json` (runtime self-description of every machine surface). Both are non-interactive; `setup --check --json` additionally reports the environment in the same command.
+Machine control plane: `disk-scanner disks --json` (scan-free volume inventory, per-volume timeout) and `disk-scanner schema --json` (runtime self-description of every machine surface). Both are non-interactive; `setup --check --json` additionally reports the environment in the same command. `disk-scanner skills emit --format claude|codex|cursor|agents-md|plain` renders the embedded skill for a specific harness; `setup --agent auto` installs it into every detected user-level harness.
 
 
 **Несколько корней** (или `--all-drives`) переключают в пакетный режим:

@@ -7,6 +7,7 @@ import (
 
 	"github.com/a742987/disk-scanner/internal/catalog"
 	"github.com/a742987/disk-scanner/internal/report"
+	"github.com/a742987/disk-scanner/internal/skillfmt"
 )
 
 // schema --json is the runtime self-description of EVERY machine-readable
@@ -54,20 +55,35 @@ type catalogSchema struct {
 	Rules      []catalog.Rule `json:"rules"`
 }
 
+type skillsFormatsSchema struct {
+	Formats   []skillfmt.Info        `json:"formats"`
+	Detection []skillfmt.HarnessInfo `json:"detection"`
+}
+
+type permissionModeInfo struct {
+	Name                string `json:"name"`
+	UAC                 bool   `json:"uac"`
+	Admin               bool   `json:"admin"`
+	RequiresInteractive bool   `json:"requires_interactive"`
+	Description         string `json:"description"`
+}
+
 type schemaDoc struct {
-	SchemaVersion int              `json:"schema_version"`
-	Tool          string           `json:"tool"`
-	Version       string           `json:"version"`
-	Envelope      objectSchema     `json:"envelope"`
-	Disks         objectSchema     `json:"disks"`
-	SetupCheck    objectSchema     `json:"setup_check"`
-	Schema        objectSchema     `json:"schema"`
-	Flags         []flagInfo       `json:"flags"`
-	SetupFlags    []flagInfo       `json:"setup_flags"`
-	Subcommands   []subcommandInfo `json:"subcommands"`
-	ExitCodes     []exitCodeInfo   `json:"exit_codes"`
-	AgentNotes    []string         `json:"agent_notes"`
-	Catalog       catalogSchema    `json:"catalog"`
+	SchemaVersion   int                  `json:"schema_version"`
+	Tool            string               `json:"tool"`
+	Version         string               `json:"version"`
+	Envelope        objectSchema         `json:"envelope"`
+	Disks           objectSchema         `json:"disks"`
+	SetupCheck      objectSchema         `json:"setup_check"`
+	Schema          objectSchema         `json:"schema"`
+	Flags           []flagInfo           `json:"flags"`
+	SetupFlags      []flagInfo           `json:"setup_flags"`
+	Subcommands     []subcommandInfo     `json:"subcommands"`
+	ExitCodes       []exitCodeInfo       `json:"exit_codes"`
+	AgentNotes      []string             `json:"agent_notes"`
+	Catalog         catalogSchema        `json:"catalog"`
+	SkillsFormats   skillsFormatsSchema  `json:"skills_formats"`
+	PermissionModes []permissionModeInfo `json:"permission_modes"`
 }
 
 var disksTopConditions = map[string]string{
@@ -152,6 +168,26 @@ func buildSchemaDoc() schemaDoc {
 			Categories: catalog.Categories(),
 			Rules:      catalog.Rules(),
 		},
+		SkillsFormats: skillsFormatsSchema{
+			Formats:   skillfmt.Infos(),
+			Detection: skillfmt.Harnesses(),
+		},
+		PermissionModes: []permissionModeInfo{
+			{
+				Name:                "normal",
+				UAC:                 false,
+				Admin:               false,
+				RequiresInteractive: false,
+				Description:         "does not request elevation; uses the current token (an already-elevated session stays elevated); system folders may appear as Denied",
+			},
+			{
+				Name:                "elevated",
+				UAC:                 true,
+				Admin:               true,
+				RequiresInteractive: true,
+				Description:         "UAC prompt; waits for the elevated child and relays --report -; exit 3 if UAC is unavailable or declined",
+			},
+		},
 	}
 }
 
@@ -170,6 +206,7 @@ func subcommandTable() []subcommandInfo {
 		{Name: "setup", Usage: "disk-scanner setup [--agent auto|claude|none] [--skill-dir DIR] [--check [--json]] [--print-bin-dir]", Summary: "install/verify the embedded skill pack"},
 		{Name: "disks", Usage: "disk-scanner disks [--json]", Summary: "scan-free volume inventory with per-volume timeout"},
 		{Name: "schema", Usage: "disk-scanner schema --json", Summary: "runtime self-description of all machine surfaces"},
+		{Name: "skills", Usage: "disk-scanner skills emit --format claude|codex|cursor|agents-md|plain", Summary: "render the embedded skill for a harness format"},
 		{Name: "__complete", Usage: "disk-scanner __complete --line LINE [--word WORD]", Summary: "hidden completion protocol", Hidden: true},
 	}
 }

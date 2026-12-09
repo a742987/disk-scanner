@@ -97,6 +97,7 @@ disk-scanner [ROOT...] [OPTIONS]
 | `--top N` | linhas da tabela no console (`0` = nenhuma) | `100` |
 | `--max-rows N` | máximo de linhas do envelope JSON de máquina (`0` = ilimitado; as menores são cortadas primeiro) | `0` |
 | `--files-top N` | incluir os N maiores arquivos no envelope JSON de máquina (`0` = desativado; mesma varredura, memória O(N)) | `0` |
+| `--mode normal\|elevated` | modo de permissão: `normal` = sem UAC, token atual; `elevated` = prompt UAC, aguarda e retransmite `--report -` | legacy gate |
 | `--csv / --json / --access-log PATH` | grava relatórios (raiz única; `-` = stdout, tabela suprimida) | desativado |
 | `--report PATH\|-` | envelope JSON v2 para máquinas — **IA: leia INSTALL.md** | desativado |
 | `--timeout DUR` | interrompe a varredura após `90s`/`10m`; resultados parciais mantidos | desativado |
@@ -107,7 +108,7 @@ disk-scanner [ROOT...] [OPTIONS]
 | `--allow-non-admin` | executar sem elevação (pastas do sistema ficarão de fora) | desativado |
 | `--verbose` | linhas periódicas de progresso no stderr | desativado |
 
-Machine control plane: `disk-scanner disks --json` (scan-free volume inventory, per-volume timeout) and `disk-scanner schema --json` (runtime self-description of every machine surface). Both are non-interactive; `setup --check --json` additionally reports the environment in the same command.
+Machine control plane: `disk-scanner disks --json` (scan-free volume inventory, per-volume timeout) and `disk-scanner schema --json` (runtime self-description of every machine surface). Both are non-interactive; `setup --check --json` additionally reports the environment in the same command. `disk-scanner skills emit --format claude|codex|cursor|agents-md|plain` renders the embedded skill for a specific harness; `setup --agent auto` installs it into every detected user-level harness.
 
 
 **Várias raízes** (ou `--all-drives`) mudam para o modo em lote: os resultados

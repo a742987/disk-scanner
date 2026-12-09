@@ -4,6 +4,45 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project uses
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.1] - 2026-12-09
+
+Harness coverage and explicit permission modes (the FR-16 / v2.x track,
+released as a patch at the owner's request). Additive; legacy
+`--allow-non-admin`/`--elevate` and all frozen schemas remain.
+
+### Added
+
+- FR-16 `disk-scanner skills emit --format claude|codex|cursor|agents-md|plain`:
+  all five formats render from the one embedded SKILL.md; per-format goldens
+  and a source-change test make hand edits fail CI. The format/target/
+  frontmatter mapping is exposed as `schema --json` → `skills_formats`.
+- `setup --agent auto` now detects every user-level Claude/Codex/Cursor
+  layout and installs the rendered format into all of them; explicit
+  `--agent claude|codex|cursor` forces one, `--skill-dir DIR` remains the
+  fallback. Project files (`./AGENTS.md`, `.cursor/rules`) are never
+  auto-written. `setup --check` verifies every installed target.
+- `--mode normal|elevated` permission profiles (also in `schema --json` →
+  `permission_modes`). `normal` uses the current token with no UAC;
+  `elevated` is agent-invokable, shows the UAC prompt, **waits** for the
+  elevated child, and relays `--report -` back to the parent's stdout.
+  Headless sessions or a declined prompt exit 3. Legacy `--elevate` and
+  `--allow-non-admin` are retained but cannot be combined with `--mode`.
+- Installers/docs/README×10/SKILL/scenarios updated for modes and
+  `skills emit`; Q9 still exercises `--files-top`.
+
+### Changed
+
+- `setup --check --json`'s `skill` entry now aggregates every detected
+  user-level harness; `environment.harness` lists their names and
+  `environment.skills_root` their roots. Exit semantics are unchanged.
+- Visible subcommands reach 6 (scan/completion/setup/disks/schema/skills)
+  under the v2.x grammar budget; scan `flagDefs` is 19.
+
+### Not included
+
+- `skills emit --install-into` (write-surface amendment R-22), final R-18
+  signing decision (v2.0.0), FR-17 Q9 LLM drill (feature remains opt-in).
+
 ## [1.4.0] - 2026-12-09
 
 v1.4.0 — journey closure and delivery hardening. Additive; all v1.3/v1.2

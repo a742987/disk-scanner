@@ -30,6 +30,7 @@ const toolName = "disk-scanner"
 var (
 	isAdminFunc     = win.IsAdmin
 	elevateFunc     = win.Elevate
+	elevateWaitFunc = win.ElevateWait
 	canElevateFunc  = win.CanElevate
 	fixedDrivesFunc = win.FixedDrives
 	volumesFunc     = win.Volumes
@@ -72,6 +73,8 @@ func RunWithContext(ctx context.Context, args []string, stdout, stderr io.Writer
 		return runDisks(opts, stdout, stderr)
 	case actionSchema:
 		return runSchema(opts, stdout, stderr)
+	case actionSkills:
+		return runSkills(opts, stdout, stderr)
 	}
 	return runScan(ctx, args, opts, stdout, stderr)
 }
@@ -90,10 +93,6 @@ func runScan(ctx context.Context, rawArgs []string, o *Options, stdout, stderr i
 	if len(roots) == 0 {
 		fmt.Fprintln(stderr, "disk-scanner: no available roots to scan.")
 		return ExitNoRootDir
-	}
-
-	if code, handled := privilegeGate(rawArgs, o, stdout, stderr); handled {
-		return code
 	}
 
 	batch := len(roots) > 1 || o.OutDir != ""
@@ -131,6 +130,12 @@ func runScan(ctx context.Context, rawArgs []string, o *Options, stdout, stderr i
 		}
 	}
 
+	// The UAC prompt must never be raised for a command line that would
+	// fail validation afterwards.
+	if code, handled := privilegeGate(rawArgs, o, stdout, stderr); handled {
+		return code
+	}
+
 	if batch {
 		return runBatch(ctx, roots, o, workers, stdout, stderr)
 	}
@@ -140,8 +145,11 @@ func runScan(ctx context.Context, rawArgs []string, o *Options, stdout, stderr i
 // privilegeGate mirrors the legacy admin enforcement, plus the opt-in
 // self-elevation that scan_all_drives.ps1 performed via -EncodedCommand.
 func privilegeGate(rawArgs []string, o *Options, stdout, stderr io.Writer) (int, bool) {
-	if isAdminFunc() || o.AllowNonAdmin {
+	if isAdminFunc() || o.AllowNonAdmin || o.Mode == "normal" {
 		return 0, false
+	}
+	if o.Mode == "elevated" {
+		return elevatedScan(rawArgs, o, stdout, stderr)
 	}
 	if o.Elevate {
 		if !canElevateFunc() || headlessEnv() {
@@ -166,8 +174,94 @@ func privilegeGate(rawArgs []string, o *Options, stdout, stderr io.Writer) (int,
 		return ExitOK, true
 	}
 	fmt.Fprintln(stderr, "This tool must run from an elevated Administrator terminal for full-drive scans.")
-	fmt.Fprintln(stderr, "Reopen the shell as Administrator, add --elevate, or pass --allow-non-admin to proceed anyway.")
+	fmt.Fprintln(stderr, "Reopen the shell as Administrator, use --mode elevated (UAC prompt), or use --mode normal to proceed without system folders.")
 	return ExitAdmin, true
+}
+
+// elevatedScan is the agent-facing mode 2: start the current executable via
+// UAC, wait for the elevated child, and relay a temporary --report file when
+// the caller asked for --report -. The parent never runs the scan itself.
+func elevatedScan(rawArgs []string, o *Options, stdout, stderr io.Writer) (int, bool) {
+	if !canElevateFunc() || headlessEnv() {
+		fmt.Fprintln(stderr, "disk-scanner: --mode elevated needs an interactive desktop session for the UAC prompt; this one cannot show it.")
+		fmt.Fprintln(stderr, "Use --mode normal and treat the Denied column as unread, or ask the user to run this command themselves.")
+		return ExitAdmin, true
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		fmt.Fprintf(stderr, "disk-scanner: cannot locate own executable for elevation: %v\n", err)
+		return ExitAdmin, true
+	}
+	childArgs := rawArgs
+	relay := false
+	tmp := ""
+	if o.Report == "-" {
+		f, err := os.CreateTemp("", "disk-scanner-elevated-*.json")
+		if err != nil {
+			fmt.Fprintf(stderr, "disk-scanner: cannot create the elevated report relay: %v\n", err)
+			return ExitPartial, true
+		}
+		tmp = f.Name()
+		_ = f.Close()
+		childArgs, relay = replaceDashReport(rawArgs, tmp)
+		if !relay {
+			_ = os.Remove(tmp)
+			fmt.Fprintln(stderr, "disk-scanner: --mode elevated could not locate --report - in the original arguments")
+			return ExitUsage, true
+		}
+	} else if o.CSV == "-" || o.JSON == "-" || o.AccessLog == "-" {
+		// The elevated child's stdout is a separate console; only a report
+		// file can be relayed reliably.
+		fmt.Fprintln(stderr, "disk-scanner: --mode elevated can relay only --report -; use a file path for other streams")
+		return ExitUsage, true
+	}
+	code, err := elevateWaitFunc(exe, childArgs)
+	if err != nil {
+		if tmp != "" {
+			_ = os.Remove(tmp)
+		}
+		fmt.Fprintf(stderr, "disk-scanner: %v\n", err)
+		return ExitAdmin, true
+	}
+	if relay {
+		data, readErr := os.ReadFile(tmp)
+		_ = os.Remove(tmp)
+		if readErr == nil && len(data) > 0 {
+			if _, err := stdout.Write(data); err != nil {
+				fmt.Fprintf(stderr, "disk-scanner: relaying elevated report: %v\n", err)
+				return ExitPartial, true
+			}
+			if data[len(data)-1] != '\n' {
+				fmt.Fprintln(stdout)
+			}
+		} else if code == ExitOK {
+			fmt.Fprintln(stderr, "disk-scanner: elevated scan completed but produced no report")
+			return ExitPartial, true
+		}
+	} else if code != ExitOK {
+		fmt.Fprintf(stderr, "disk-scanner: elevated scan exited with code %d\n", code)
+	}
+	if code < ExitOK || code > ExitNoRootDir {
+		code = ExitPartial
+	}
+	return code, true
+}
+
+// replaceDashReport swaps `--report -` for a concrete file in the argv handed
+// to the elevated child, preserving every other argument byte-for-byte.
+func replaceDashReport(args []string, path string) ([]string, bool) {
+	out := append([]string(nil), args...)
+	for i := 0; i < len(out); i++ {
+		if out[i] == "--report" && i+1 < len(out) && out[i+1] == "-" {
+			out[i+1] = path
+			return out, true
+		}
+		if strings.HasPrefix(out[i], "--report=") && strings.TrimPrefix(out[i], "--report=") == "-" {
+			out[i] = "--report=" + path
+			return out, true
+		}
+	}
+	return args, false
 }
 
 // headlessEnv lets an automation harness (agent runner, CI, SSH) declare

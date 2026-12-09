@@ -19,6 +19,10 @@ func IsAdmin() bool { return os.Geteuid() == 0 }
 // Elevate always fails on non-Windows platforms.
 func Elevate(_ string, _ []string) error { return ErrNotSupported }
 
+// ElevateWait has no POSIX twin in this product; callers fall back to the
+// honest exit-3 guidance.
+func ElevateWait(_ string, _ []string) (int, error) { return 0, ErrNotSupported }
+
 // CanElevate stays true on POSIX so --elevate reaches the honest
 // ErrNotSupported message instead of the headless-UAC guidance text.
 func CanElevate() bool { return true }
